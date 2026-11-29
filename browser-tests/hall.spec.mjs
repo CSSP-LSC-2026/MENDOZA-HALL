@@ -155,3 +155,39 @@ test('mobile readability, gesture zoom protection, opt-in sounds and restrained 
   await page.waitForTimeout(700);await page.locator('#mapBtn').tap();await expect(page.locator('#tapEffects .tapBloom')).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);expect(errors).toEqual([]);await context.close();
 });
+
+test('19 straight grill tables, numbered preliminary tables and preserved previous-layout records',async({page})=>{
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>{
+    localStorage.setItem('mendoza_welcome_hidden','1');
+    const days=Object.fromEntries(['1','2','3'].map(d=>[d,{title:'',booths:{},rooms:{}}]));
+    days['1'].booths['102-G1']={org:'Preserved grill organization',status:'assigned',color:'#F8FAFC'};
+    localStorage.setItem('mendoza_demo_v4',JSON.stringify({version:3,revision:0,updatedAt:0,days}));
+  });
+  await page.goto('/');await expect(page.locator('#loader')).toHaveClass(/hide/);
+  await expect(page.locator('#connection')).toContainText('LOCAL DEMO');
+  await expect(page.locator('#availLine')).toContainText('0/40 booths');
+  await expect(page.locator('#availLine')).toContainText('1 previous-layout');
+  await page.locator('#mapBtn').click();await page.locator('#mapFit').click();
+  const tables=await page.locator('#mapSvg [data-type=booth]').evaluateAll(nodes=>nodes.map(g=>({id:g.dataset.id,x:Number(g.querySelector('rect').getAttribute('x')),y:Number(g.querySelector('rect').getAttribute('y')),number:Number(g.querySelector('text').textContent)})));
+  expect(tables).toHaveLength(38);
+  const grill=tables.filter(b=>b.x>0);expect(grill).toHaveLength(19);
+  expect(new Set(grill.map(b=>b.x)).size).toBe(1);
+  expect(grill.map(b=>b.number)).toEqual(Array.from({length:19},(_,i)=>i+1));
+  for(let i=1;i<grill.length;i++)expect(grill[i-1].y-grill[i].y).toBeCloseTo(5);
+  expect(tables.map(b=>b.number).sort((a,b)=>a-b)).toEqual(Array.from({length:38},(_,i)=>i+1));
+  await expect(page.locator('#mapSvg [data-id="102-G1"]')).toHaveCount(0);
+  await page.locator('#mapClose').click();
+  await page.locator('#roomSelect').selectOption('booth:T1');await expect(page.locator('#pTitle')).toHaveText('Table 1');
+  await page.locator('#pClose').click();await page.locator('#roomSelect').selectOption('booth:B1');await expect(page.locator('#pTitle')).toHaveText(/Table \d+/);
+  await expect(page.locator('#pSub')).toContainText('B1');
+  await page.locator('#pClose').click();await page.locator('#roomSelect').selectOption('booth:102-G1');
+  await expect(page.locator('#pTitle')).toHaveText('Previous layout · 102-G1');await expect(page.locator('#pView')).toContainText('Preserved grill organization');
+  await expect(page.locator('#pSub')).toContainText('not a physical table');
+  await page.locator('#pClose').click();await page.locator('#lscBtn').click();await page.locator('#lscGo').click();
+  await page.locator('#roomSelect').selectOption('booth:102-G1');await page.locator('#fColor').fill('#123456');await page.locator('#fColor').dispatchEvent('input');
+  await page.locator('#bpSave').click();await expect(page.locator('#toast')).toHaveText('Saved booth 102-G1');
+  page.once('dialog',dialog=>dialog.accept());await page.locator('#bpClear').click();await expect(page.locator('#toast')).toHaveText('Booth cleared');
+  await expect(page.locator('#roomSelect option[value="booth:102-G1"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

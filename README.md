@@ -85,6 +85,14 @@ The connection indicator clearly says **LOCAL DEMO — this browser only**. The 
 - Same-origin API calls, bounded JSON requests, validation, parameterized SQL, login rate limits, expiring/revocable sessions, security headers, and generated script CSP hashes.
 - Favicon and web manifest. No external models or texture images are needed.
 
+## Table layout and numbering
+
+- **Tables 1–19** are the only physical ground-floor grill-side tables. They share one straight line at x=1.85, with equal 5-unit center spacing from z=-129.5 to -39.5. The 3.38-unit gaps leave room for additional tables; the side entrance at z=-82 remains clear.
+- **Tables 20–38** include the preliminary room-side tables, B1–B4 and 115F, aligned along the room side with the center aisle and stairs kept clear. **39–40** are upstairs.
+- Numbers appear on the 3D signs, map and navigation menu. Storage IDs remain stable, so the existing KAPPAmilihan import still works; the details panel shows the storage ID as well as the displayed table number.
+- The former ground-floor `*-G1` row is no longer rendered or counted as extra tables. Any saved records remain intact in the database and JSON exports/imports. Records with data appear under **Previous layout — reassign or clear** in the navigation menu, where organizers can inspect/edit them, copy their assignments to numbered tables and then clear the old records. Conflicting old and event assignments are never silently merged or overwritten.
+- Change `GRILL_ROW` in `lib/model.js` to expand the numbered row later. Keep stable IDs and run the spacing tests; subsequent preliminary table numbers update automatically, but entrance clearance must still be preserved.
+
 ## Hallway companions and custom artwork
 
 All interface pictograms use the original local SVG artwork in `lib/icons.js`, including map cat markers. `build.mjs` resolves static icon placeholders at build time; runtime labels use SVG elements and text nodes, not HTML assembled from user data. Cat portraits and 3D coats share the seven built-in definitions.

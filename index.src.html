@@ -188,7 +188,9 @@
   .intro{position:absolute;inset:0;z-index:45;display:none;align-items:center;justify-content:center;flex-direction:column;gap:22px;background:radial-gradient(ellipse at center,rgba(46,32,20,.5),rgba(10,8,6,.8));padding:16px;}
   .intro.show{display:flex;animation:fadeIn .45s ease;}
   @keyframes fadeIn{from{opacity:0;}}
-  /* One continuous sheet lives inside a layered, closed envelope. */
+  /* One continuous sheet lives inside a layered, closed envelope. A pocket clips
+     the paper to the envelope body, so nothing pokes out while it opens. */
+  .envPocket{position:absolute;left:0;right:0;top:-340px;bottom:0;z-index:2;overflow:hidden;border-radius:6px;pointer-events:none;}
   .envelope{position:relative;width:min(310px,86vw);height:200px;cursor:pointer;perspective:1000px;isolation:isolate;filter:drop-shadow(0 20px 30px #0005);}
   .envBack{position:absolute;inset:0;z-index:1;background:linear-gradient(#AF8B54,#CCAB76);border:1px solid #B08D58;border-radius:6px;}
   .envFront{position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:5px;overflow:hidden;}
@@ -202,16 +204,17 @@
   .seal:before{content:"";position:absolute;inset:5px;border-radius:50%;border:1px solid #E8C86A66;}
   .introHint{margin:0;color:#efe2c4;font-size:14px;letter-spacing:.02em;transition:opacity .3s;text-align:center;}
   .introHint b{color:var(--gold);}
-  .paper{position:absolute;z-index:2;left:50%;top:12px;width:min(430px,92vw);max-height:82dvh;overflow:auto;color:#2b2620;font-family:Georgia,"Times New Roman",serif;font-size:15px;line-height:28px;
+  .paper{position:absolute;z-index:2;left:50%;top:352px;width:min(430px,92vw);max-height:82dvh;overflow:auto;color:#2b2620;font-family:Georgia,"Times New Roman",serif;font-size:15px;line-height:28px;
     background:linear-gradient(90deg,transparent 30px,rgba(200,70,70,.28) 30px 31.5px,transparent 31.5px),repeating-linear-gradient(transparent 0 27px,rgba(70,110,170,.15) 27px 28px),#fbf6ea;
-    background-position:0 10px;padding:30px 28px 18px 44px;border-radius:3px;box-shadow:0 4px 8px #0002;transform:translateX(-50%) scale(.64);transform-origin:50% 0;clip-path:inset(0 0 calc(100% - 270px) 0);pointer-events:none;visibility:hidden;}
+    background-position:0 10px;padding:30px 28px 18px 44px;border-radius:3px;box-shadow:0 4px 8px #0002;transform:translateX(-50%) scale(.64);transform-origin:50% 0;pointer-events:none;visibility:hidden;}
   .intro.opening .envFlap{transform:rotateX(-180deg);z-index:0;animation:unseal .55s ease;}
   @keyframes unseal{0%{transform:rotateX(0);z-index:4;}49%{z-index:4;}50%{z-index:0;}100%{transform:rotateX(-180deg);z-index:0;}}
   .intro.opening .seal{transform:translate(-50%,-50%) scale(.6);opacity:0;pointer-events:none;}
   .intro.opening .introHint{opacity:0;}
-  .intro.opening .paper{visibility:visible;top:-310px;clip-path:inset(0);transition:top .65s cubic-bezier(.4,0,.2,1) .55s;}
+  .intro.opening .paper{visibility:visible;top:300px;transition:top .65s cubic-bezier(.4,0,.2,1) .55s;}
   .intro.reading .envBack,.intro.reading .envFront,.intro.reading .envFlap{opacity:0;translate:0 180px;transition:opacity .4s,translate .6s;}
-  .intro.reading .paper{z-index:6;top:50%;transform:translate(-50%,-50%) scale(1);pointer-events:auto;box-shadow:0 30px 70px #0007;transition:top .65s ease,transform .65s ease;}
+  .intro.reading .envPocket{z-index:6;overflow:visible;}
+  .intro.reading .paper{z-index:6;top:440px;transform:translate(-50%,-50%) scale(1);pointer-events:auto;box-shadow:0 30px 70px #0007;transition:top .65s ease,transform .65s ease;}
   .tape{position:absolute;top:-2px;width:96px;height:24px;background:rgba(236,224,186,.86);box-shadow:0 1px 3px rgba(0,0,0,.15);}
   .tape.l{left:18px;transform:rotate(-8deg);} .tape.r{right:18px;transform:rotate(7deg);}
   .paper .date{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8a7d66;text-align:right;margin:0;}
@@ -293,7 +296,10 @@
   @media(max-width:700px){.catPanel{left:10px;right:10px;bottom:76px;width:auto;max-width:none;max-height:min(65dvh,530px);padding:10px 12px;}.catPanel h2{font-size:9px;}.catPanelHead{margin-bottom:4px;}.catPanel .catProfile>#catPortrait{width:34px;height:34px;}.catPanel .catVisit{top:48px;right:12px;width:126px;}.catPanel.details-open .catVisit{width:100%;}.catProfileText{padding-right:122px;}.catActions button{flex-direction:column;font-size:10px;line-height:1.15;min-height:48px;padding:5px 2px;}.catPanel.details-open .catProfile>#catPortrait{width:48px;height:48px;}.catNameRow h3{font-size:20px;}.catReaction{margin:6px 0 0;}}
 
   .soundToggle{position:absolute;right:14px;top:64px;z-index:12;}
-  @media(max-width:700px){.soundToggle{right:10px;top:104px;}}
+  .musicToggle{position:absolute;right:14px;top:110px;z-index:12;}
+  @media(max-width:700px){.soundToggle{right:10px;top:104px;}.musicToggle{right:10px;top:150px;}}
+  /* Hidden single-pixel embed: audio only, created on the visitor's first play. */
+  #songFrameWrap{position:fixed;right:10px;bottom:calc(10px + var(--dockH));width:1px;height:1px;overflow:hidden;opacity:.001;pointer-events:none;}
   /* Plain, generously spaced text; paper texture must not cross through words. */
   .paper{font-family:Arial,Helvetica,sans-serif;font-size:17px;line-height:1.65;background:#FFFCF3;color:#201D19;padding:28px 26px;}
   .paper p+p{margin-top:12px;}.paper .hello{font:700 23px/1.35 Arial,Helvetica,sans-serif;margin:12px 0;}
@@ -340,6 +346,7 @@
   </div>
 
     <button class="iconBtn soundToggle" id="soundBtn" aria-label="Turn button sounds on" aria-pressed="false" title="Turn button sounds on"><span data-icon="sound"></span></button>
+    <button class="iconBtn musicToggle" id="musicBtn" aria-label="Play the theme song" aria-pressed="false" title="Play the theme song"><span data-icon="music"></span></button>
 
   <div class="sideControls">
     <button class="iconBtn" id="zoomIn" aria-label="Zoom in" title="Zoom in"><span data-icon="plus"></span></button>
@@ -386,7 +393,7 @@
     </div>
 
     <div id="bandPanel" hidden>
-      <div class="field"><p class="sub" id="bandNow" style="margin:0 0 10px">The band is ready to play at the entrance between Room 105 and 106.</p></div>
+      <div class="field"><p class="sub" id="bandNow" style="margin:0 0 10px">The band is set up on the pavilion stage beside Rooms 105 and 106 · 1F. Tap play for the set.</p></div>
       <div class="panelBtns"><button class="btn primary" id="bandPlay">▶ Play the band</button><button class="btn ghost" id="bandStop" hidden>■ Stop</button></div>
     </div>
 
@@ -485,7 +492,8 @@
   <div class="intro" id="intro" role="dialog" aria-label="Welcome letter">
     <div class="envelope" id="envelope" title="Open the letter">
       <div class="envBack"></div>
-      <div class="paper" id="paper" tabindex="-1" role="document" inert>
+      <div class="envPocket">
+        <div class="paper" id="paper" tabindex="-1" role="document" inert>
         <i class="tape l"></i><i class="tape r"></i>
         <p class="date">Mendoza Hall · <span id="letterDay">Day 1</span></p>
         <p class="hello">Dear explorer,</p>
@@ -493,11 +501,13 @@
         <p>Drag to look around, tap <b>Forward</b> to walk, and open the <b>map</b> if you ever get lost.</p>
         <p class="sign">See you in the hallway,<span>— CSSP LSC</span></p>
         <p class="ps">P.S. A table or door might hold a note for you. And if a cat wanders by, take a moment to make a friend.</p>
-        <p class="soundHint">“Let’s go” enables gentle button sounds. Mute anytime with the sound button.</p>
+        <p class="soundHint">“Let’s go” enables gentle button sounds — and with the music box checked, it starts our theme song. Pause anytime with the ♪ button.</p>
         <div class="foot">
+          <label><input type="checkbox" id="introSong" checked> <span data-icon="music"></span> Start our theme song</label>
           <label><input type="checkbox" id="introHide"> Don't show again</label>
           <button class="stampBtn" id="introGo">Let's go <span data-icon="right"></span></button>
         </div>
+      </div>
       </div>
       <div class="envFront"><span class="envAddress">to: our explorer</span></div>
       <div class="envFlap"></div>
@@ -507,6 +517,7 @@
 
   </div>
 
+  <div id="songFrameWrap" aria-hidden="true"></div>
   <div id="tapEffects" aria-hidden="true"></div>
   <canvas id="confetti"></canvas>
   <div class="toast" id="toast"></div>

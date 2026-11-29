@@ -191,3 +191,40 @@ test('19 straight grill tables, numbered preliminary tables and preserved previo
   await expect(page.locator('#roomSelect option[value="booth:102-G1"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('envelope has a staged transform-only sheet animation, focus containment and safe resize recovery',async({page})=>{
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.goto('/');await expect(page.locator('#intro')).toHaveClass(/show/,{timeout:15000});
+  await expect(page.locator('#seal')).toBeFocused({timeout:15000});
+  await page.keyboard.press('Tab');await expect(page.locator('#seal')).toBeFocused();
+  // Seek CSS animations deterministically to inspect intermediate stages, not
+  // just the final letter. Suppress only the safety timeout for this assertion.
+  await page.evaluate(()=>{const timeout=window.setTimeout;window.setTimeout=(fn,ms,...args)=>ms===1900?0:timeout(fn,ms,...args);});
+  await page.locator('#seal').click();
+  const stages=await page.evaluate(()=>{
+    const animations=document.querySelector('#intro').getAnimations({subtree:true});
+    for(const a of animations)a.pause();
+    const sheet=animations.find(a=>a.animationName==='letterOpen');
+    const frames=sheet.effect.getKeyframes();
+    const positions=[500,1100,1500].map(t=>{
+      for(const a of animations)a.currentTime=t;
+      const paper=document.querySelector('#paper'),r=paper.getBoundingClientRect();
+      return {top:r.top,left:r.left,width:r.width,height:r.height,cssTop:getComputedStyle(paper).top,count:document.querySelectorAll('#paper').length};
+    });
+    return {positions,frames:frames.map(f=>Object.keys(f))};
+  });
+  expect(stages.positions.every(p=>p.count===1)).toBe(true);
+  expect(new Set(stages.positions.map(p=>p.cssTop)).size).toBe(1);
+  expect(stages.positions[1].top).toBeLessThan(stages.positions[0].top);
+  expect(stages.positions[2].width).toBeGreaterThan(stages.positions[1].width);
+  for(const frame of stages.frames){expect(frame).not.toContain('top');expect(frame).not.toContain('width');expect(frame).toContain('transform');}
+  // Rotating a phone while opening must not leave an inert, half-open letter.
+  await page.setViewportSize({width:844,height:390});await expect(page.locator('#intro')).toHaveClass(/reading/);
+  await expect(page.locator('#paper')).toBeFocused();
+  const box=await page.locator('#paper').boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.y).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(844);expect(box.y+box.height).toBeLessThanOrEqual(390);
+  await page.keyboard.press('Tab');await expect(page.locator('#introHide')).toBeFocused();await page.keyboard.press('Tab');await expect(page.locator('#introGo')).toBeFocused();await page.keyboard.press('Tab');await expect(page.locator('#introHide')).toBeFocused();
+  await page.keyboard.press('Escape');await expect(page.locator('#intro')).not.toHaveClass(/show/);await expect(page.locator('#brandTitle')).toBeFocused();
+  await page.keyboard.press('Enter');await expect(page.locator('#seal')).toBeFocused();await expect(page.locator('#paper')).not.toBeVisible();
+  expect(errors).toEqual([]);
+});

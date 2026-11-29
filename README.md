@@ -93,6 +93,15 @@ The connection indicator clearly says **LOCAL DEMO — this browser only**. The 
 - The former ground-floor `*-G1` row is no longer rendered or counted as extra tables. Any saved records remain intact in the database and JSON exports/imports. Records with data appear under **Previous layout — reassign or clear** in the navigation menu, where organizers can inspect/edit them, copy their assignments to numbered tables and then clear the old records. Conflicting old and event assignments are never silently merged or overwritten.
 - Change `GRILL_ROW` in `lib/model.js` to expand the numbered row later. Keep stable IDs and run the spacing tests; subsequent preliminary table numbers update automatically, but entrance clearance must still be preserved.
 
+## Rendering, movement and the welcome envelope
+
+- Room-side tables sit in the wall bays, with at least 0.85 model units of clearance from every doorway. Their cloth aprons stop above the legs so they read as furniture rather than solid blocks. Stable IDs, numbering and the 19-table grill row are unchanged.
+- Door/window glazing uses a lighter framed finish; blank dark panels at corridor ends are replaced with hall signage on both floors.
+- `lib/rendering.js` batches non-interactive static scenery by material, separately for each floor. Interactive doors, reservation papers, instanced rails and animated groups retain their own objects. Camera damping is time-based, navigation uses the shortest turn, and reduced-motion mode removes camera bob and travel tweens.
+- `lib/welcome.js` manages one sheet and one 1.7-second CSS timeline: the seal releases, the flap hinges open, the letter lifts out of a clipped pocket, then expands into a centered, scrollable reading view. No animated layout coordinates or replacement sheets are used. Reduced-motion visitors go directly to the reading view.
+- The dialog contains keyboard focus, restores focus on dismissal, cancels its pending automatic opening after manual interaction, and recovers from a resize during opening. Static background rendering is throttled while the envelope is visible so it does not compete with the animation.
+- Regression tests cover doorway clearance, static batching/floor isolation, frame-rate-independent damping, intermediate envelope stages, mobile/landscape bounds, keyboard operation and resize recovery.
+
 ## Hallway companions and custom artwork
 
 All interface pictograms use the original local SVG artwork in `lib/icons.js`, including map cat markers. `build.mjs` resolves static icon placeholders at build time; runtime labels use SVG elements and text nodes, not HTML assembled from user data. Cat portraits and 3D coats share the seven built-in definitions.

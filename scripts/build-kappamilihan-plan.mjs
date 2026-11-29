@@ -6,7 +6,7 @@ import { cleanImport, LAYOUT } from '../lib/model.js';
 
 const valid = new Set(LAYOUT.map(b => b.id));
 const need = ['T1','T2','T3','T4','T5','T6','T7','T8','T9','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19',
-  'B1','B2','B3','B4','BAND'];
+  'B1','B2','B3','B4'];
 for (const id of need) if (!valid.has(id)) throw new Error(`Missing layout id: ${id}`);
 
 const day1 = {
@@ -32,9 +32,9 @@ const day1 = {
   B1:  { org: 'Kome & Cocoa · Kroshey yarn', rep: 'Princess Shara Jane Mercurio · Loriel Lachica', status: 'assigned' },
   B2:  { org: 'Wake Cups Cafe', rep: 'Keiko Aricheta', status: 'assigned' },
   B3:  { org: 'For Beaded Love', rep: 'Keilah Dame', status: 'assigned' },
-  B4:  { org: 'Nail Hive', rep: 'Gemara Quito', status: 'assigned' },
-  // Band stage: assignable, no performer assigned yet (per request).
-  BAND: { org: '', rep: '', description: 'Band performance area — assign the performer', status: 'available' }
+  B4:  { org: 'Nail Hive', rep: 'Gemara Quito', status: 'assigned' }
+  // BAND is intentionally absent: the band stage is an interactive
+  // performance, not an assignable booth.
 };
 
 const state = {

@@ -122,12 +122,6 @@
           "org": "Nail Hive",
           "rep": "Gemara Quito",
           "status": "assigned"
-        },
-        "BAND": {
-          "org": "",
-          "rep": "",
-          "description": "Band performance area — assign the performer",
-          "status": "available"
         }
       },
       "rooms": {}

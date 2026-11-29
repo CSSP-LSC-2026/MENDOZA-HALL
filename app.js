@@ -16,6 +16,7 @@ const labels={available:'Open',assigned:'Assigned',reserved:'Reserved',maintenan
 const byId=Object.fromEntries(LAYOUT.map(b=>[b.id,b])), roomById=Object.fromEntries(ROOMS.map(r=>[r.id,r]));
 let state=blankState(),day='1',floor=1,isLSC=false,token=null,authEpoch=0,mode='checking',busy=false,polling=false,failures=0;
 let selection=null,dirty=false,paperPick=PAPER_COLORS[0],mapOpen=false,mapFloor=1,mapFollow=true,mapView=null;
+let bandPlaying=false,bandCtx=null,bandTimer=null,bandStep=0;const bandMeshes={group:null,notes:[],ring:null,performer:null,stage:null};
 let scene,camera,renderer,hallGroups={},floorMeshes={},boothMeshes={},papers={},roomHL,raycaster,pointer,targets=[],cats=[];
 let cam={z:H.start,yaw:0,pitch:0,fov:68},goal={...cam},walk=0,keyWalk=0,tween=null,last=performance.now(),floorBusy=false,toastTimer;
 let demo=false,authLoading=false,refreshTimer,requestId=0,connectionError=null;
@@ -223,6 +224,7 @@ function buildOutside(){
 }
 function buildBooths(){
   for(const L of LAYOUT){
+    if(L.kind==='band')continue;
     const g=new T.Group();g.position.set(L.x,floors[L.floor].y,L.z);g.userData.floor=L.floor;scene.add(g);
     const cloth=material(DEFAULT_COLOR),top=box(.78,.04,1.62,cloth,g,0,.74,0);top.castShadow=true;
     // Draped rectangular cloth leaves the aisle open, matching the original tables.
@@ -233,6 +235,26 @@ function buildBooths(){
     for(const part of [top,...g.children.filter(c=>c.isMesh&&c!==top&&c!==ring&&c!==label),label]){part.userData={type:'booth',id:L.id,floor:L.floor};targets.push(part);}
     boothMeshes[L.id]={group:g,cloth,label,ring};
   }
+  if(byId.BAND)buildBand(byId.BAND);
+}
+function buildBand(L){
+  const g=new T.Group();g.position.set(L.x,floors[L.floor].y,L.z);g.userData.floor=L.floor;scene.add(g);
+  const stage=mesh(new T.CylinderGeometry(.95,.95,.22,24),material('#5b3a2e'),g,0,.11,0);stage.receiveShadow=true;
+  if(stage.material&&'emissive' in stage.material){stage.material.emissive=new T.Color('#7A1F2B');stage.material.emissiveIntensity=.05;}
+  // Banner behind the performers.
+  plane(1.7,.7,new T.MeshBasicMaterial({color:'#7A1F2B',side:T.DoubleSide,toneMapped:false}),g,0,1.5,-.72);
+  // Simple performer figure (body, head, raised arm).
+  const performer=new T.Group();g.add(performer);
+  const body=mesh(new T.CylinderGeometry(.17,.22,.82,12),material('#1f3a5f'),performer,0,.95,0);
+  mesh(new T.SphereGeometry(.17,12,10),material('#e8c7a0'),performer,0,1.5,0);
+  const arm=mesh(new T.CylinderGeometry(.06,.06,.6,8),material('#1f3a5f'),performer,.22,1.1,.05);arm.rotation.z=.7;
+  // Speaker stacks on each side of the stage.
+  for(const sx of [-.85,.85])box(.22,1.1,.22,material('#222'),g,sx,.55,0);
+  // Floating note sprites — animated upward while the band plays.
+  const notes=[];for(let i=0;i<6;i++){const n=mesh(new T.OctahedronGeometry(.09),new T.MeshBasicMaterial({color:'#E8C14A',transparent:true,opacity:0}),g,(i%2?-.45:.45),.6,0);n.userData.phase=i/6;notes.push(n);}
+  const ring=mesh(new T.RingGeometry(.82,.94,32),new T.MeshBasicMaterial({color:'#E8C14A',transparent:true,opacity:.8,side:T.DoubleSide,depthWrite:false}),g,0,.025,0);ring.rotation.x=-Math.PI/2;ring.scale.y=1.45;ring.visible=false;
+  for(const part of [stage,body,arm,...notes,ring]){part.userData={type:'band',id:L.id,floor:L.floor};targets.push(part);}
+  bandMeshes.group=g;bandMeshes.notes=notes;bandMeshes.ring=ring;bandMeshes.performer=performer;bandMeshes.stage=stage;
 }
 function buildCats(){
   cats=buildCatVisuals(T,{scene,material,mesh,targets}).map((visual,id)=>({...visual,model:catWorld.cats[id],f:catWorld.cats[id].floor}));
@@ -252,7 +274,7 @@ function buildScene(){
   applyFloor();
 }
 function updateLabel(id){
-  const b=booth(id),m=boothMeshes[id];m.cloth.color.set(b.color);
+  const b=booth(id),m=boothMeshes[id];if(!m||!m.label)return;m.cloth.color.set(b.color);
   const labelKey=JSON.stringify([day,b.org,b.status]);if(m.labelKey===labelKey)return;m.labelKey=labelKey;
   const tex=texture(1024,512,(g,w,h)=>{
     g.fillStyle='#FFFFFF';g.fillRect(0,0,w,h);g.fillStyle='#641B28';g.fillRect(0,0,w,96);
@@ -279,12 +301,12 @@ function updatePaper(id){
 function refresh(forceForm=false){
   if(!renderer)return;
   for(const L of LAYOUT)updateLabel(L.id);for(const r of ROOMS)updatePaper(r.id);
-  const occupied=LAYOUT.filter(L=>booth(L.id).status!=='available').length,reserved=ROOMS.filter(r=>reservation(r.id).reservedFor).length;
-  $('availLine').textContent=`${occupied}/${LAYOUT.length} booths · ${reserved} rooms reserved`;$('dayTitleTxt').textContent=state.days[day].title||'Booth & room plan';
+  const real=LAYOUT.filter(L=>L.kind!=='band'),occupied=real.filter(L=>booth(L.id).status!=='available').length,reserved=ROOMS.filter(r=>reservation(r.id).reservedFor).length;
+  $('availLine').textContent=`${occupied}/${real.length} booths · ${reserved} rooms reserved`;$('dayTitleTxt').textContent=state.days[day].title||'Booth & room plan';
   for(const b of document.querySelectorAll('#days button')){const on=b.dataset.day===day;b.classList.toggle('on',on);b.setAttribute('aria-selected',String(on));}
   $('lmDay').textContent=`Day ${day}`;$('letterDay').textContent=`Day ${day}`;$('mapDay').textContent=`Day ${day}`;
   if(document.activeElement!==$('dayTitle'))$('dayTitle').value=state.days[day].title;
-  const options=[new Option('Go to…','')];for(const r of ROOMS)options.push(new Option(`${r.name}${r.floor===2?' (2F)':''}${reservation(r.id).reservedFor?' (reserved)':''}`,`room:${r.id}`));for(const L of LAYOUT){const b=booth(L.id);if(b.org)options.push(new Option(`${b.org} · ${L.id}`,`booth:${L.id}`));}const companions=document.createElement('optgroup');companions.label='Hallway companions';for(const c of catWorld.cats)companions.append(new Option(`${c.name} · ${c.floor}F`,`cat:${c.id}`));$('roomSelect').replaceChildren(...options,companions);
+  const options=[new Option('Go to…','')];for(const r of ROOMS)options.push(new Option(`${r.name}${r.floor===2?' (2F)':''}${reservation(r.id).reservedFor?' (reserved)':''}`,`room:${r.id}`));for(const L of LAYOUT){if(L.kind==='band')continue;const b=booth(L.id);if(b.org)options.push(new Option(`${b.org} · ${L.id}`,`booth:${L.id}`));}const companions=document.createElement('optgroup');companions.label='Hallway companions';for(const c of catWorld.cats)companions.append(new Option(`${c.name} · ${c.floor}F`,`cat:${c.id}`));$('roomSelect').replaceChildren(...options,companions);
   if(!dirty||forceForm)renderPanel();if(mapOpen)renderMap();setControls();
 }
 
@@ -293,12 +315,14 @@ function row(label,value){const wrap=document.createElement('div');wrap.classNam
 function discard(){return !dirty||confirm('Discard the unsaved form changes?');}
 function select(type,id,fly=false){if(!discard())return;closeCats(false);dirty=false;selection={type,id};$('panel').classList.add('open');renderPanel();if(fly)goTo(type,id);}
 function closePanel(){if(!discard())return;dirty=false;selection=null;$('panel').classList.remove('open');highlight();}
-function highlight(){for(const [id,m] of Object.entries(boothMeshes))m.ring.visible=selection?.type==='booth'&&selection.id===id&&byId[id].floor===floor;roomHL.visible=selection?.type==='room'&&roomById[selection.id].floor===floor;if(roomHL.visible){const r=roomById[selection.id];roomHL.position.set(-2.02,floors[floor].y+1.2,r.z+.85);}}
+function highlight(){for(const [id,m] of Object.entries(boothMeshes))m.ring.visible=selection?.type==='booth'&&selection.id===id&&byId[id].floor===floor;if(bandMeshes.ring)bandMeshes.ring.visible=selection?.type==='band'&&selection.id==='BAND';roomHL.visible=selection?.type==='room'&&roomById[selection.id].floor===floor;if(roomHL.visible){const r=roomById[selection.id];roomHL.position.set(-2.02,floors[floor].y+1.2,r.z+.85);}}
 function swatches(id,palette,active,choose){$(id).replaceChildren(...palette.map(c=>{const b=document.createElement('button');b.type='button';b.className=`sw${id==='paperSwatches'?' paper':''}${c===active?' sel':''}`;b.style.background=c;b.setAttribute('aria-label',`Color ${c}`);b.onclick=()=>{dirty=true;choose(c);swatches(id,palette,c,choose);};return b;}));}
 function renderPanel(){
   highlight();if(!selection)return;
-  const {type,id}=selection,view=$('pView');view.replaceChildren();$('boothEdit').hidden=true;$('roomEdit').hidden=true;$('pLock').style.display=isLSC?'none':'flex';
-  if(type==='booth'){
+  const {type,id}=selection,view=$('pView');view.replaceChildren();$('boothEdit').hidden=true;$('roomEdit').hidden=true;$('bandPanel').hidden=true;$('pLock').style.display=isLSC?'none':'flex';
+  if(type==='band'){
+    $('pKicker').textContent='Live performance';$('pTitle').textContent='Band stage';$('pSub').textContent='Between Room 105 and 106 · 1F';$('pBadge').textContent='Stage';$('pBadge').className='badge assigned';$('bandPanel').hidden=false;$('pLock').style.display='none';
+  }else if(type==='booth'){
     const b=booth(id),L=byId[id];$('pKicker').textContent=`Booth · Day ${day}`;$('pTitle').textContent=id;$('pSub').textContent=`${roomById[L.room].name} · ${L.floor}F · ${L.side==='room'?'Room':'Grill'} side`;$('pBadge').textContent=labels[b.status];$('pBadge').className=`badge ${b.status}`;
     if(isLSC){$('boothEdit').hidden=false;for(const [field,key] of [['fOrg','org'],['fRep','rep'],['fDesc','description'],['fNotes','notes'],['fColor','color'],['fStatus','status']])$(field).value=b[key]||'';swatches('swatches',colors,b.color,c=>{$('fColor').value=c;boothMeshes[id].cloth.color.set(c);});}
     else{view.append(row('Organization',b.org||'No organization yet'));if(b.rep)view.append(row('Representative',b.rep));if(b.description)view.append(row('About',b.description));}
@@ -310,6 +334,14 @@ function renderPanel(){
 async function saveBooth(){if(selection?.type!=='booth'||!isLSC)return;const id=selection.id,d=day;try{const data=cleanBooth({org:$('fOrg').value,rep:$('fRep').value,description:$('fDesc').value,notes:$('fNotes').value,color:$('fColor').value,status:$('fStatus').value});if(await mutate('PUT',`booths/${d}/${encodeURIComponent(id)}`,data,`Saved booth ${id}`))confetti();}catch(e){toast(e.message);}}
 async function saveRoom(){if(selection?.type!=='room'||!isLSC)return;try{const data=cleanRoom({reservedFor:$('rFor').value,note:$('rNote').value,paper:paperPick});if(!data.reservedFor){toast('Write who the room is reserved for first.');return;}if(await mutate('PUT',`rooms/${day}/${encodeURIComponent(selection.id)}`,data,'Reservation saved'))confetti();}catch(e){toast(e.message);}}
 function setDay(d){if(busy||!DAYS.includes(d)||!discard())return;dirty=false;day=d;try{localStorage.setItem('mendoza_day',day);}catch{}refresh(true);toast(`Day ${day}`);}
+
+/* ---------- Interactive band stage ---------- */
+function bandEnsureCtx(){if(!bandCtx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;try{bandCtx=new AC();}catch{return null;}}if(bandCtx.state==='suspended')bandCtx.resume().catch(()=>{});return bandCtx;}
+function bandPlayNote(freq,t,dur,gv){const o=bandCtx.createOscillator(),g=bandCtx.createGain();o.type='triangle';o.frequency.value=freq;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(gv,t+.05);g.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g);g.connect(bandCtx.destination);o.start(t);o.stop(t+dur+.04);}
+const BAND_MELODY=[523.25,659.25,587.33,783.99,659.25,587.33,523.25,440.0];
+function bandTick(){if(!bandPlaying)return;const t=bandCtx.currentTime;bandPlayNote(BAND_MELODY[bandStep%BAND_MELODY.length],t,.5,.05);bandStep++;bandTimer=setTimeout(bandTick,430);}
+function bandStart(){const ctx=bandEnsureCtx();if(!ctx){toast('Audio isn’t available on this device.');return;}if(bandPlaying)return;bandPlaying=true;bandStep=0;bandTick();document.body.dataset.band='on';$('bandPlay').hidden=true;$('bandStop').hidden=false;$('bandNow').textContent='Now playing — tap Stop to end the set.';if(mapOpen)renderMap();if(selection?.type!=='band')select('band','BAND');}
+function bandStop(){bandPlaying=false;if(bandTimer)clearTimeout(bandTimer);bandTimer=null;document.body.dataset.band='off';$('bandPlay').hidden=false;$('bandStop').hidden=true;$('bandNow').textContent='The band is ready to play at the entrance between Room 105 and 106.';if(mapOpen)renderMap();}
 
 /* ---------- Hallway companions: real behavior, not a toast-only interaction ---------- */
 function catPlayer(){return {floor,z:cam.z,yaw:cam.yaw};}
@@ -387,12 +419,12 @@ function updateMapCats(){for(const [id,marker] of mapCatMarkers){const cat=catWo
 /* ---------- Walking and floors ---------- */
 const clamp=z=>Math.max(floors[floor].min,Math.min(floors[floor].max,z));
 function moveTo(z,yaw=goal.yaw,pitch=goal.pitch){tween={start:performance.now(),duration:Math.min(2200,Math.max(650,Math.abs(z-cam.z)*45)),from:{...cam},to:{z:clamp(z),yaw,pitch}};goal.z=clamp(z);goal.yaw=yaw;goal.pitch=pitch;}
-function applyFloor(){for(const f of [1,2])hallGroups[f].visible=f===floor;for(const L of LAYOUT)boothMeshes[L.id].group.visible=L.floor===floor;for(const c of cats)c.g.visible=c.f===floor;highlight();}
+function applyFloor(){for(const f of [1,2])hallGroups[f].visible=f===floor;for(const L of LAYOUT){const m=boothMeshes[L.id];if(m)m.group.visible=L.floor===floor;}if(bandMeshes.group)bandMeshes.group.visible=floor===1;for(const c of cats)c.g.visible=c.f===floor;highlight();}
 function changeFloor(f,after){
   if(floorBusy)return;if(f===floor){after?.();return;}if(!discard())return;dirty=false;floorBusy=true;stopCompanion(catWorld);iconLabel($('fade'),f===2?'stairsUp':'stairsDown',f===2?'Taking the stairs to Room 214–215…':'Back to the first floor…');$('fade').classList.add('on');
-  setTimeout(()=>{floor=f;tween=null;walk=keyWalk=0;cam.z=goal.z=f===2?1.2:-1.4;cam.yaw=goal.yaw=0;cam.pitch=goal.pitch=0;if(selection&&(selection.type==='booth'?byId[selection.id]:roomById[selection.id]).floor!==f){selection=null;$('panel').classList.remove('open');}applyFloor();if(mapOpen){mapFloor=f;mapView=null;renderMap();}setTimeout(()=>{$('fade').classList.remove('on');floorBusy=false;after?.();},160);},400);
+  setTimeout(()=>{floor=f;tween=null;walk=keyWalk=0;cam.z=goal.z=f===2?1.2:-1.4;cam.yaw=goal.yaw=0;cam.pitch=goal.pitch=0;if(selection&&((selection.type==='booth'||selection.type==='band')?byId[selection.id]:roomById[selection.id]).floor!==f){selection=null;$('panel').classList.remove('open');}applyFloor();if(mapOpen){mapFloor=f;mapView=null;renderMap();}setTimeout(()=>{$('fade').classList.remove('on');floorBusy=false;after?.();},160);},400);
 }
-function goTo(type,id){const L=type==='booth'?byId[id]:roomById[id];changeFloor(L.floor,()=>{moveTo(L.z+3,Math.atan2(type==='booth'?-L.x:2.2,3),type==='booth'?-.12:0);});}
+function goTo(type,id){const isBooth=type==='booth'||type==='band';const L=isBooth?byId[id]:roomById[id];changeFloor(L.floor,()=>{moveTo(L.z+3,Math.atan2(isBooth?-L.x:2.2,3),isBooth?-.12:0);});}
 function step(dir){moveTo(goal.z+dir*(Math.cos(cam.yaw)>=0?-1:1)*4);}
 function reset(){changeFloor(1,()=>moveTo(H.start,0,0));goal.fov=68;}
 function updateNear(){
@@ -404,7 +436,7 @@ function updateNear(){
 }
 
 function pick(x,y){pointer.set(x/innerWidth*2-1,-y/innerHeight*2+1);raycaster.setFromCamera(pointer,camera);const visible=o=>{for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;};const hits=raycaster.intersectObjects(targets.filter(o=>o.userData.floor===floor&&visible(o)),false);if(hits.length&&hits[0].distance<45)return hits[0].object.userData;const hit=raycaster.intersectObject(floorMeshes[floor],false)[0];return hit?{type:'floor',z:hit.point.z}:null;}
-function tap(x,y){const hit=pick(x,y);if(!hit)return;if(hit.type==='booth'||hit.type==='room')select(hit.type,hit.id);if(hit.type==='stairs')changeFloor(hit.id);if(hit.type==='floor'){if(!rollToy(catWorld,hit.z,catPlayer(),floors[floor]))moveTo(hit.z);}if(hit.type==='cat'){if(openCats(hit.id)&&catAvailability(catWorld,hit.id,catPlayer()).pet)catAction('pet');}}
+function tap(x,y){const hit=pick(x,y);if(!hit)return;if(hit.type==='booth'||hit.type==='room'||hit.type==='band')select(hit.type,hit.id);if(hit.type==='stairs')changeFloor(hit.id);if(hit.type==='floor'){if(!rollToy(catWorld,hit.z,catPlayer(),floors[floor]))moveTo(hit.z);}if(hit.type==='cat'){if(openCats(hit.id)&&catAvailability(catWorld,hit.id,catPlayer()).pet)catAction('pet');}}
 
 /* ---------- Interactive SVG map ---------- */
 const NS='http://www.w3.org/2000/svg';
@@ -421,9 +453,10 @@ function renderMap(){
     const g=svg('g',{'data-type':'room','data-id':r.id},root);svg('rect',{x:-10.2,y:-r.z-3.8,width:8,height:7.6,fill:r.code.match(/^[0-9]/)?'#EBDCA8':'#D9CCEA',stroke:'#7A5B2A','stroke-width':.15},g);const words=r.name.split(' ');words.forEach((w,i)=>mapText(g,-6.2,-r.z+(i-(words.length-1)/2)*1.05,w,.9));
     const rd=reservation(r.id);if(rd.reservedFor){svg('rect',{x:-9.7,y:-r.z+2,width:7,height:1.35,fill:rd.paper},g);mapText(g,-6.2,-r.z+2.7,rd.reservedFor.slice(0,18),.55,'#1F2A44');}
   }
-  for(const L of LAYOUT.filter(L=>L.floor===mapFloor)){
+  for(const L of LAYOUT.filter(L=>L.floor===mapFloor&&L.kind!=='band')){
     const b=booth(L.id),g=svg('g',{'data-type':'booth','data-id':L.id},root),fill=b.color!==DEFAULT_COLOR?b.color:({available:'#FFFFFF',assigned:'#3BA55C',reserved:'#7EA0F0',maintenance:'#BDBDBD'})[b.status];svg('rect',{x:L.x-.39,y:-L.z-.81,width:.78,height:1.62,rx:.1,fill,stroke:selection?.id===L.id?'#E8C86A':'#756A54','stroke-width':selection?.id===L.id?.3:.1},g);svg('title',{},g).textContent=`${L.id} · ${b.org||labels[b.status]}`;
   }
+  const band=byId.BAND;if(band&&band.floor===mapFloor){const g=svg('g',{'data-type':'band','data-id':'BAND'},root);svg('circle',{cx:band.x,cy:-band.z,r:.6,fill:bandPlaying?'#7A1F2B':'#9A2B3B',stroke:'#E8C14A','stroke-width':.14},g);svg('text',{x:band.x,y:-band.z+.04,'text-anchor':'middle','font-size':.7,fill:'#FBE9B0'},g).textContent='♪';svg('title',{},g).textContent='Band stage — between Room 105 and 106 · tap to play';}
   const sg=svg('g',{'data-type':'stairs','data-id':mapFloor===1?'2':'1'},root);svg('rect',{x:-7.9,y:-1.6,width:5.7,height:3.2,fill:'#E2D6B4',stroke:'#6F5A33','stroke-width':.15},sg);mapText(sg,-5,0,mapFloor===1?'STAIRS TO 2F':'STAIRS TO 1F',.7);
   if(mapFloor===1){mapText(root,0,82,'ENTRANCE',.6,'#7A1F2B');for(const z of [-82,-132]){svg('rect',{x:-7.9,y:-z-1.6,width:5.7,height:3.2,fill:'#CFC8B8'},root);mapText(root,-5,-z,'STAIRS',.7);}}
   svg('g',{id:'mapPeople','pointer-events':'none'},root);buildMapCats(root);$('mapF1').classList.toggle('on',mapFloor===1);$('mapF2').classList.toggle('on',mapFloor===2);$('mapDay').textContent=`Day ${day}`;
@@ -449,6 +482,8 @@ function bindUI(){
   $('lscWrap').onclick=e=>{if(e.target===$('lscWrap'))$('lscWrap').classList.remove('open');};
   $('bpSave').onclick=saveBooth;$('rSave').onclick=saveRoom;
   $('bpClear').onclick=()=>{if(selection?.type==='booth'&&confirm('Clear this booth?'))mutate('PUT',`booths/${day}/${encodeURIComponent(selection.id)}`,{},'Booth cleared');};
+  $('bandPlay').onclick=bandStart;$('bandStop').onclick=bandStop;
+
   $('rClear').onclick=()=>{if(selection?.type==='room'&&confirm('Remove this room reservation?'))mutate('PUT',`rooms/${day}/${encodeURIComponent(selection.id)}`,{reservedFor:''},'Reservation removed');};
   for(const wrap of [$('boothEdit'),$('roomEdit')])wrap.addEventListener('input',()=>{dirty=true;});
   $('fColor').oninput=()=>{if(selection?.type==='booth')boothMeshes[selection.id].cloth.color.set($('fColor').value);};
@@ -516,6 +551,11 @@ function animate(now){
   const toy=catWorld.toy;yarnToy.visible=!!toy&&toy.floor===floor;if(toy){yarnToy.position.set(toy.x,floors[toy.floor].y+.09,toy.z);yarnToy.rotation.set(toy.roll*.7,toy.roll*.3,toy.roll);}
   updateCatBubble();updateCatPanel();
   if(selection?.type==='booth')boothMeshes[selection.id].ring.material.opacity=.65+.25*Math.sin(now*.006);
+  if(bandMeshes.group&&bandMeshes.group.visible){
+    bandMeshes.notes.forEach((n,i)=>{const t=((now/900)+n.userData.phase)%1;n.position.y=.6+t*1.6;n.rotation.y=now*.002*(i%2?1:-1);n.rotation.x=now*.0015;n.material.opacity=bandPlaying?Math.sin(t*Math.PI)*.9:0;});
+    if(bandMeshes.performer){bandMeshes.performer.rotation.z=bandPlaying?Math.sin(now*.006)*.14:0;bandMeshes.performer.position.y=bandPlaying?Math.sin(now*.004)*.05:0;}
+    if(bandMeshes.stage&&bandMeshes.stage.material&&'emissiveIntensity' in bandMeshes.stage.material)bandMeshes.stage.material.emissiveIntensity=bandPlaying?.2+.12*Math.sin(now*.008):.05;
+  }
   updateNear();if(mapOpen&&Math.floor(now/80)!==Math.floor((now-dt*1000)/80))updateMapPeople();renderer.render(scene,camera);
 }
 async function connect(){

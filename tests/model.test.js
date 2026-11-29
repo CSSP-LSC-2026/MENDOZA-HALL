@@ -30,6 +30,15 @@ test('all physical tables clear one another and room-side stairs',()=>{
     for(const b of tables.slice(i+1))if(a.floor===b.floor)assert.ok(Math.abs(a.x-b.x)>=TABLE_SIZE.width||Math.abs(a.z-b.z)>=TABLE_SIZE.depth,`${a.id} overlaps ${b.id}`);
   }
 });
+test('room-side tables keep a clear approach to every doorway on both floors',()=>{
+  for(const table of LAYOUT.filter(b=>b.side==='room'&&b.kind!=='band')){
+    assert.equal(table.x,-1.65);
+    for(const room of ROOMS.filter(r=>r.floor===table.floor)){
+      const clearance=Math.abs(table.z-(room.z+.85))-TABLE_SIZE.depth/2-1.16/2;
+      assert.ok(clearance>=.85,`${table.id} leaves only ${clearance} by ${room.id}`);
+    }
+  }
+});
 test('old grill assignments and the supplied event plan survive import without adding duplicate tables',async()=>{
   const old=blankState();
   for(const b of RETIRED_BOOTHS){old.days['1'].booths[b.id]=cleanBooth({org:`Original ${b.id}`,notes:'preserve me'});assert.ok(!LAYOUT.some(x=>x.id===b.id));}

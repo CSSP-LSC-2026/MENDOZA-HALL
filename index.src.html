@@ -174,7 +174,7 @@
   .lmNote{font-size:11.5px;color:#7a6f5f;line-height:1.45;margin:10px 2px 0;}
 
   /* ---------- toast + confetti + loader ---------- */
-  .toast{position:absolute;left:50%;top:84px;transform:translateX(-50%) translateY(-8px);background:#1F2A1F;color:#EAF7EA;border:1px solid rgba(255,255,255,.18);padding:9px 16px;border-radius:999px;font-size:13.5px;font-weight:700;opacity:0;pointer-events:none;transition:all .25s;z-index:50;box-shadow:0 8px 24px rgba(0,0,0,.4);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis;}
+  .toast{position:absolute;left:50%;top:84px;transform:translateX(-50%) translateY(-8px);background:#1F2A1F;color:#EAF7EA;border:1px solid rgba(255,255,255,.18);padding:9px 16px;border-radius:999px;font-size:13.5px;font-weight:700;opacity:0;pointer-events:none;transition:transform .25s,opacity .25s;z-index:50;box-shadow:0 8px 24px rgba(0,0,0,.4);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis;}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
   #confetti{position:absolute;inset:0;pointer-events:none;z-index:48;}
   .loader{position:absolute;inset:0;background:#141210;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:60;transition:opacity .5s;}
@@ -185,33 +185,52 @@
   .kbd{font-size:11px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);border-radius:5px;padding:1px 6px;}
 
   /* ---------- welcome letter ---------- */
-  .intro{position:absolute;inset:0;z-index:45;display:none;align-items:center;justify-content:center;flex-direction:column;gap:22px;background:radial-gradient(ellipse at center,rgba(46,32,20,.5),rgba(10,8,6,.8));padding:16px;}
-  .intro.show{display:flex;animation:fadeIn .45s ease;}
+  .intro{position:absolute;inset:0;z-index:45;visibility:hidden;opacity:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(46,32,20,.5),rgba(10,8,6,.8));transition:opacity .28s ease,visibility .28s;}
+  .intro.show{visibility:visible;opacity:1;pointer-events:auto;}
   @keyframes fadeIn{from{opacity:0;}}
-  /* One continuous sheet lives inside a layered, closed envelope. */
-  .envelope{position:relative;width:min(310px,86vw);height:200px;cursor:pointer;perspective:1000px;isolation:isolate;filter:drop-shadow(0 20px 30px #0005);}
-  .envBack{position:absolute;inset:0;z-index:1;background:linear-gradient(#AF8B54,#CCAB76);border:1px solid #B08D58;border-radius:6px;}
-  .envFront{position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:5px;overflow:hidden;}
+  /* Keep the pocket and sheet in the same viewport coordinate system. A
+     clipped track hides the sheet BELOW the pocket until it has lifted out. */
+  .envelope{position:absolute;inset:0;--env-width:min(320px,calc(100vw - 48px));perspective:1200px;isolation:isolate;outline:none;}
+  .envBack,.envFront{position:absolute;left:50%;top:50%;width:var(--env-width);height:210px;transform:translate(-50%,-50%);border-radius:6px;pointer-events:none;}
+  .envBack{z-index:1;background:linear-gradient(#A58250,#C6A675);border:1px solid #AC8753;box-shadow:0 20px 42px #0004;}
+  .envFront{z-index:3;overflow:hidden;}
   .envFront:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,#E9D3AA,#D6B886);clip-path:polygon(0 0,50% 53%,100% 0,100% 100%,0 100%);}
-  .envFront:after{content:"";position:absolute;inset:0;padding:153px 24px 0 0;text-align:right;font:15px var(--hand);color:#725535;background:linear-gradient(150deg,#EDDAB8,#DFC396);clip-path:polygon(0 100%,50% 46%,100% 100%);filter:drop-shadow(0 -1px 1px #8D6A3F55);}
+  .envFront:after{content:"";position:absolute;inset:0;background:linear-gradient(150deg,#EDDAB8,#DFC396);clip-path:polygon(0 100%,50% 46%,100% 100%);}
   .envAddress{position:absolute;z-index:1;right:24px;bottom:23px;font:15px var(--hand);color:#725535;}
-  .envFlap{position:absolute;left:0;right:0;top:0;height:55%;z-index:4;transform-origin:50% 0;transform-style:preserve-3d;transition:transform .55s ease;pointer-events:none;}
+  .envFlap{position:absolute;left:50%;top:calc(50% - 105px);width:var(--env-width);height:116px;z-index:4;transform:translateX(-50%);transform-origin:50% 0;transform-style:preserve-3d;pointer-events:none;}
   .envFlap:before,.envFlap:after{content:"";position:absolute;inset:0;clip-path:polygon(0 0,100% 0,50% 100%);backface-visibility:hidden;background:linear-gradient(#ECD7B0,#D3B17A);}
   .envFlap:after{transform:rotateX(180deg);background:linear-gradient(#B7945E,#D3B17A);}
-  .seal{position:absolute;left:50%;top:53%;transform:translate(-50%,-50%);z-index:5;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#b8404e,#6e1a28 72%);color:#f3d27a;font:800 15px Georgia,serif;letter-spacing:.06em;border:none;box-shadow:0 4px 10px #0005,inset 0 0 0 5px #FFFFFF12;cursor:pointer;transition:transform .25s,opacity .25s;}
+  .seal{position:absolute;left:50%;top:calc(50% + 6px);transform:translate(-50%,-50%);z-index:5;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#b8404e,#6e1a28 72%);color:#f3d27a;font:800 15px Georgia,serif;letter-spacing:.06em;border:none;box-shadow:0 4px 10px #0005,inset 0 0 0 5px #FFFFFF12;cursor:pointer;}
   .seal:before{content:"";position:absolute;inset:5px;border-radius:50%;border:1px solid #E8C86A66;}
-  .introHint{margin:0;color:#efe2c4;font-size:14px;letter-spacing:.02em;transition:opacity .3s;text-align:center;}
+  #brandTitle:focus-visible{outline:2px solid var(--gold);outline-offset:4px;border-radius:4px;}
+  .seal:focus-visible{outline:3px solid #F7DB8C;outline-offset:6px;}
+  .introHint{position:absolute;left:16px;right:16px;top:calc(50% + 134px);justify-content:center;margin:0;color:#efe2c4;font-size:14px;letter-spacing:.02em;text-align:center;pointer-events:none;transition:opacity .2s;}
   .introHint b{color:var(--gold);}
-  .paper{position:absolute;z-index:2;left:50%;top:12px;width:min(430px,92vw);max-height:82dvh;overflow:auto;color:#2b2620;font-family:Georgia,"Times New Roman",serif;font-size:15px;line-height:28px;
-    background:linear-gradient(90deg,transparent 30px,rgba(200,70,70,.28) 30px 31.5px,transparent 31.5px),repeating-linear-gradient(transparent 0 27px,rgba(70,110,170,.15) 27px 28px),#fbf6ea;
-    background-position:0 10px;padding:30px 28px 18px 44px;border-radius:3px;box-shadow:0 4px 8px #0002;transform:translateX(-50%) scale(.64);transform-origin:50% 0;clip-path:inset(0 0 calc(100% - 270px) 0);pointer-events:none;visibility:hidden;}
-  .intro.opening .envFlap{transform:rotateX(-180deg);z-index:0;animation:unseal .55s ease;}
-  @keyframes unseal{0%{transform:rotateX(0);z-index:4;}49%{z-index:4;}50%{z-index:0;}100%{transform:rotateX(-180deg);z-index:0;}}
-  .intro.opening .seal{transform:translate(-50%,-50%) scale(.6);opacity:0;pointer-events:none;}
+  .letterTrack{position:absolute;inset:0;z-index:2;clip-path:inset(0 0 max(0px,calc(50% - 105px)) 0);pointer-events:none;}
+  .paper{position:absolute;left:50%;top:50%;width:min(440px,calc(100vw - 40px));max-height:min(720px,calc(100dvh - 48px));overflow:auto;overscroll-behavior:contain;border-radius:5px;box-shadow:0 4px 8px #0002;transform:translate(-50%,-93px) scale(var(--letter-scale,.65));transform-origin:50% 0;pointer-events:none;visibility:hidden;}
+  .intro.opening .seal{animation:sealBreak .22s ease-out both;pointer-events:none;}
+  .intro.opening .envFlap{animation:flapOpen 1.7s cubic-bezier(.22,.68,.2,1) both;}
+  .intro.opening .envFront,.intro.opening .envBack{animation:pocketAway 1.7s cubic-bezier(.22,.68,.2,1) both;}
   .intro.opening .introHint{opacity:0;}
-  .intro.opening .paper{visibility:visible;top:-310px;clip-path:inset(0);transition:top .65s cubic-bezier(.4,0,.2,1) .55s;}
-  .intro.reading .envBack,.intro.reading .envFront,.intro.reading .envFlap{opacity:0;translate:0 180px;transition:opacity .4s,translate .6s;}
-  .intro.reading .paper{z-index:6;top:50%;transform:translate(-50%,-50%) scale(1);pointer-events:auto;box-shadow:0 30px 70px #0007;transition:top .65s ease,transform .65s ease;}
+  .intro.opening .paper{visibility:visible;animation:letterOpen 1.7s cubic-bezier(.22,.68,.2,1) both;will-change:transform;}
+  .intro.opening .letterTrack{animation:releaseLetter 1.7s linear both;}
+  @keyframes sealBreak{to{transform:translate(-50%,-30%) scale(.84);opacity:0;}}
+  @keyframes flapOpen{
+    0%,9%{transform:translateX(-50%) rotateX(0);z-index:4;}
+    20%{z-index:4;}21%{z-index:0;}
+    36%,65%{transform:translateX(-50%) rotateX(180deg);opacity:1;z-index:0;}
+    100%{transform:translateX(-50%) translateY(160px) rotateX(180deg);opacity:0;z-index:0;}
+  }
+  @keyframes pocketAway{0%,55%{transform:translate(-50%,-50%);opacity:1;}78%{opacity:.9;}100%{transform:translate(-50%,calc(-50% + 160px));opacity:0;}}
+  @keyframes letterOpen{
+    0%,32%{transform:translate(-50%,-93px) scale(var(--letter-scale));}
+    72%{transform:translate(-50%,var(--letter-lift)) scale(var(--letter-scale));}
+    100%{transform:translate(-50%,var(--letter-end)) scale(1);}
+  }
+  @keyframes releaseLetter{0%,71%{z-index:2;clip-path:inset(0 0 max(0px,calc(50% - 105px)) 0);}72%,100%{z-index:6;clip-path:inset(0);}}
+  .intro.reading .envBack,.intro.reading .envFront,.intro.reading .envFlap,.intro.reading .seal{animation:none;visibility:hidden;}
+  .intro.reading .letterTrack{animation:none;z-index:6;clip-path:none;}
+  .intro.reading .paper{animation:none;visibility:visible;transform:translate(-50%,-50%);transform-origin:50% 50%;pointer-events:auto;box-shadow:0 22px 64px #0005;will-change:auto;}
   .tape{position:absolute;top:-2px;width:96px;height:24px;background:rgba(236,224,186,.86);box-shadow:0 1px 3px rgba(0,0,0,.15);}
   .tape.l{left:18px;transform:rotate(-8deg);} .tape.r{right:18px;transform:rotate(7deg);}
   .paper .date{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8a7d66;text-align:right;margin:0;}
@@ -320,7 +339,7 @@
   <div class="topbar">
     <div class="brand">
       <div class="brandRow">
-        <h1 id="brandTitle" title="Read the welcome letter again">Mendoza <span>Hall</span></h1>
+        <h1 id="brandTitle" tabindex="0" role="button" aria-label="Read the welcome letter again" title="Read the welcome letter again">Mendoza <span>Hall</span></h1>
         <span class="lscTag" title="Signed in as CSSP LSC">LSC</span>
       </div>
       <div class="days" id="days" role="tablist" aria-label="Event day">
@@ -482,9 +501,10 @@
   </div>
 
   <!-- Welcome letter -->
-  <div class="intro" id="intro" role="dialog" aria-label="Welcome letter">
-    <div class="envelope" id="envelope" title="Open the letter">
+  <div class="intro" id="intro" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Welcome letter">
+    <div class="envelope" id="envelope" tabindex="-1">
       <div class="envBack"></div>
+      <div class="letterTrack">
       <div class="paper" id="paper" tabindex="-1" role="document" inert>
         <i class="tape l"></i><i class="tape r"></i>
         <p class="date">Mendoza Hall · <span id="letterDay">Day 1</span></p>
@@ -498,6 +518,7 @@
           <label><input type="checkbox" id="introHide"> Don't show again</label>
           <button class="stampBtn" id="introGo">Let's go <span data-icon="right"></span></button>
         </div>
+      </div>
       </div>
       <div class="envFront"><span class="envAddress">to: our explorer</span></div>
       <div class="envFlap"></div>

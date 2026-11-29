@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LAYOUT,ROOMS,blankState,cleanImport,cleanBooth,cleanRoom,publicState } from '../lib/model.js';
 import {hashToken,randomToken,verifyPasscode} from '../lib/auth.js';
-test('layout includes both sides of all 14 rooms, including upstairs Unicode IDs',()=>{
-  assert.equal(ROOMS.length,14);assert.equal(LAYOUT.length,28);assert.equal(new Set(LAYOUT.map(b=>b.id)).size,28);assert.ok(LAYOUT.find(b=>b.id==='214–215-R1'&&b.floor===2));
+test('layout includes both sides of all 15 rooms, including upstairs Unicode IDs and KAPPAmilihan event tables',()=>{
+  assert.equal(ROOMS.length,15);assert.equal(LAYOUT.length,55);assert.equal(new Set(LAYOUT.map(b=>b.id)).size,55);assert.ok(LAYOUT.find(b=>b.id==='214–215-R1'&&b.floor===2));assert.ok(LAYOUT.find(b=>b.id==='T1'&&b.floor===1));assert.ok(LAYOUT.find(b=>b.id==='BAND'&&b.floor===1));
 });
 test('validation matches UI limits and rejects unknown IDs or malformed data',()=>{
   assert.equal(cleanBooth({org:'Org'}).status,'assigned');assert.equal(cleanBooth({status:'assigned'}).status,'available');

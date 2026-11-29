@@ -1,7 +1,7 @@
 /* Mendoza Hall — Three.js r128; same-origin Pages Functions + Neon.
    Shared assignments are only changed after the server confirms a write.
    Private organizer notes and session tokens are NEVER stored in localStorage. */
-import {ROOMS,DAYS,LAYOUT,STATUSES,DEFAULT_COLOR,PAPER_COLORS,blankState,cleanBooth,cleanRoom,cleanImport,publicState} from './lib/model.js';
+import {ROOMS,DAYS,LAYOUT,ALL_BOOTHS,RETIRED_BOOTHS,TABLE_SIZE,boothLabel,STATUSES,DEFAULT_COLOR,PAPER_COLORS,blankState,cleanBooth,cleanRoom,cleanImport,publicState} from './lib/model.js';
 import {iconLabel,ICON_PATHS} from './lib/icons.js';
 import {createCatWorld,catDistance,catAvailability,actOnCat,rollToy,updateCatWorld,catMood,friendship,stopCompanion} from './lib/cats.js';
 import {buildCatVisuals,poseCat,makeYarnToy,catPortraitMarkup} from './lib/cat-view.js';
@@ -13,7 +13,7 @@ const $=id=>document.getElementById(id), CACHE='mendoza_public_cache_v4', DEMO='
 const H={width:4.4,height:3.2,eye:1.62,start:6.2}, floors={1:{near:8.2,far:-140.2,min:-138,max:6.6,y:0},2:{near:8.2,far:-16.2,min:-14,max:6.6,y:3.5}};
 const colors=[DEFAULT_COLOR,'#2563EB','#DC2626','#16A34A','#EAB308','#9333EA','#EA580C','#EC4899','#111827','#7A1F2B'];
 const labels={available:'Open',assigned:'Assigned',reserved:'Reserved',maintenance:'Not available'};
-const byId=Object.fromEntries(LAYOUT.map(b=>[b.id,b])), roomById=Object.fromEntries(ROOMS.map(r=>[r.id,r]));
+const byId=Object.fromEntries(ALL_BOOTHS.map(b=>[b.id,b])), roomById=Object.fromEntries(ROOMS.map(r=>[r.id,r]));
 let state=blankState(),day='1',floor=1,isLSC=false,token=null,authEpoch=0,mode='checking',busy=false,polling=false,failures=0;
 let selection=null,dirty=false,paperPick=PAPER_COLORS[0],mapOpen=false,mapFloor=1,mapFollow=true,mapView=null;
 let bandPlaying=false,bandCtx=null,bandTimer=null,bandStep=0;const bandMeshes={group:null,notes:[],ring:null,performer:null,stage:null};
@@ -226,7 +226,7 @@ function buildBooths(){
   for(const L of LAYOUT){
     if(L.kind==='band')continue;
     const g=new T.Group();g.position.set(L.x,floors[L.floor].y,L.z);g.userData.floor=L.floor;scene.add(g);
-    const cloth=material(DEFAULT_COLOR),top=box(.78,.04,1.62,cloth,g,0,.74,0);top.castShadow=true;
+    const cloth=material(DEFAULT_COLOR),top=box(TABLE_SIZE.width,.04,TABLE_SIZE.depth,cloth,g,0,.74,0);top.castShadow=true;
     // Draped rectangular cloth leaves the aisle open, matching the original tables.
     box(.78,.7,.025,cloth,g,0,.37,.8);box(.78,.7,.025,cloth,g,0,.37,-.8);box(.025,.7,1.62,cloth,g,-.38,.37,0);box(.025,.7,1.62,cloth,g,.38,.37,0);
     const bx=L.x<0?-.3:.3;for(const z of [-.55,.55])box(.025,.5,.025,mats.steel,g,bx,1,z);
@@ -278,7 +278,7 @@ function updateLabel(id){
   const labelKey=JSON.stringify([day,b.org,b.status]);if(m.labelKey===labelKey)return;m.labelKey=labelKey;
   const tex=texture(1024,512,(g,w,h)=>{
     g.fillStyle='#FFFFFF';g.fillRect(0,0,w,h);g.fillStyle='#641B28';g.fillRect(0,0,w,96);
-    drawLabel(g,`BOOTH ${id} · DAY ${day}`,{x:40,y:22,width:944,height:65,maxSize:44,color:'#FFFFFF'});
+    drawLabel(g,`${boothLabel(byId[id]).toUpperCase()} · DAY ${day}`,{x:40,y:22,width:944,height:65,maxSize:44,color:'#FFFFFF'});
     drawLabel(g,b.org||labels[b.status],{x:40,y:132,width:944,height:255,maxSize:78,minSize:42});
     g.fillStyle='#E0D9CA';g.fillRect(40,407,944,3);
     drawLabel(g,`${roomById[byId[id].room].name} · ${byId[id].side==='room'?'Room':'Grill'} side`,{x:40,y:437,width:944,height:60,maxSize:34,minSize:28,weight:500,color:'#333333'});
@@ -302,11 +302,26 @@ function refresh(forceForm=false){
   if(!renderer)return;
   for(const L of LAYOUT)updateLabel(L.id);for(const r of ROOMS)updatePaper(r.id);
   const real=LAYOUT.filter(L=>L.kind!=='band'),occupied=real.filter(L=>booth(L.id).status!=='available').length,reserved=ROOMS.filter(r=>reservation(r.id).reservedFor).length;
-  $('availLine').textContent=`${occupied}/${real.length} booths · ${reserved} rooms reserved`;$('dayTitleTxt').textContent=state.days[day].title||'Booth & room plan';
+  const previousCount=RETIRED_BOOTHS.filter(L=>state.days[day].booths[L.id]).length;
+  $('availLine').textContent=`${occupied}/${real.length} booths · ${reserved} rooms reserved${previousCount?` · ${previousCount} previous-layout records in Go to…`:''}`;$('dayTitleTxt').textContent=state.days[day].title||'Booth & room plan';
   for(const b of document.querySelectorAll('#days button')){const on=b.dataset.day===day;b.classList.toggle('on',on);b.setAttribute('aria-selected',String(on));}
   $('lmDay').textContent=`Day ${day}`;$('letterDay').textContent=`Day ${day}`;$('mapDay').textContent=`Day ${day}`;
   if(document.activeElement!==$('dayTitle'))$('dayTitle').value=state.days[day].title;
-  const options=[new Option('Go to…','')];for(const r of ROOMS)options.push(new Option(`${r.name}${r.floor===2?' (2F)':''}${reservation(r.id).reservedFor?' (reserved)':''}`,`room:${r.id}`));for(const L of LAYOUT){if(L.kind==='band')continue;const b=booth(L.id);if(b.org)options.push(new Option(`${b.org} · ${L.id}`,`booth:${L.id}`));}const companions=document.createElement('optgroup');companions.label='Hallway companions';for(const c of catWorld.cats)companions.append(new Option(`${c.name} · ${c.floor}F`,`cat:${c.id}`));$('roomSelect').replaceChildren(...options,companions);
+  const options=[new Option('Go to…','')];
+  for(const r of ROOMS)options.push(new Option(`${r.name}${r.floor===2?' (2F)':''}${reservation(r.id).reservedFor?' (reserved)':''}`,`room:${r.id}`));
+  for(const L of LAYOUT){
+    if(L.kind==='band')continue;
+    const b=booth(L.id);options.push(new Option(`${boothLabel(L)} · ${b.org||labels[b.status]}`,`booth:${L.id}`));
+  }
+  const previous=document.createElement('optgroup');previous.label='Previous layout — reassign or clear';
+  for(const L of RETIRED_BOOTHS){
+    if(!state.days[day].booths[L.id])continue;
+    const b=booth(L.id);previous.append(new Option(`${L.id} · ${b.org||labels[b.status]}`,`booth:${L.id}`));
+  }
+  if(previous.children.length)options.push(previous);
+  const companions=document.createElement('optgroup');companions.label='Hallway companions';
+  for(const c of catWorld.cats)companions.append(new Option(`${c.name} · ${c.floor}F`,`cat:${c.id}`));
+  $('roomSelect').replaceChildren(...options,companions);
   if(!dirty||forceForm)renderPanel();if(mapOpen)renderMap();setControls();
 }
 
@@ -323,8 +338,8 @@ function renderPanel(){
   if(type==='band'){
     $('pKicker').textContent='Live performance';$('pTitle').textContent='Band stage';$('pSub').textContent='Between Room 105 and 106 · 1F';$('pBadge').textContent='Stage';$('pBadge').className='badge assigned';$('bandPanel').hidden=false;$('pLock').style.display='none';
   }else if(type==='booth'){
-    const b=booth(id),L=byId[id];$('pKicker').textContent=`Booth · Day ${day}`;$('pTitle').textContent=id;$('pSub').textContent=`${roomById[L.room].name} · ${L.floor}F · ${L.side==='room'?'Room':'Grill'} side`;$('pBadge').textContent=labels[b.status];$('pBadge').className=`badge ${b.status}`;
-    if(isLSC){$('boothEdit').hidden=false;for(const [field,key] of [['fOrg','org'],['fRep','rep'],['fDesc','description'],['fNotes','notes'],['fColor','color'],['fStatus','status']])$(field).value=b[key]||'';swatches('swatches',colors,b.color,c=>{$('fColor').value=c;boothMeshes[id].cloth.color.set(c);});}
+    const b=booth(id),L=byId[id];$('pKicker').textContent=`Booth · Day ${day}`;$('pTitle').textContent=boothLabel(L);$('pSub').textContent=L.retired?'Previous layout record · not a physical table. Reassign to a numbered table, then clear this record.':`${id} · ${roomById[L.room].name} · ${L.floor}F · ${L.side==='room'?'Room':'Grill'} side`;$('pBadge').textContent=labels[b.status];$('pBadge').className=`badge ${b.status}`;
+    if(isLSC){$('boothEdit').hidden=false;for(const [field,key] of [['fOrg','org'],['fRep','rep'],['fDesc','description'],['fNotes','notes'],['fColor','color'],['fStatus','status']])$(field).value=b[key]||'';swatches('swatches',colors,b.color,c=>{$('fColor').value=c;boothMeshes[id]?.cloth.color.set(c);});}
     else{view.append(row('Organization',b.org||'No organization yet'));if(b.rep)view.append(row('Representative',b.rep));if(b.description)view.append(row('About',b.description));}
   }else{
     const r=roomById[id],rd=reservation(id);$('pKicker').textContent=`Room · ${r.floor}F · Day ${day}`;$('pTitle').textContent=r.name;$('pSub').textContent=r.floor===2?'Take the first stairs to the second floor':'Door on the room side of the hallway';iconLabel($('pBadge'),rd.reservedFor?'pin':'info',rd.reservedFor?'Reserved':'Not reserved');$('pBadge').className=`badge ${rd.reservedFor?'taped':''}`;
@@ -454,7 +469,7 @@ function renderMap(){
     const rd=reservation(r.id);if(rd.reservedFor){svg('rect',{x:-9.7,y:-r.z+2,width:7,height:1.35,fill:rd.paper},g);mapText(g,-6.2,-r.z+2.7,rd.reservedFor.slice(0,18),.55,'#1F2A44');}
   }
   for(const L of LAYOUT.filter(L=>L.floor===mapFloor&&L.kind!=='band')){
-    const b=booth(L.id),g=svg('g',{'data-type':'booth','data-id':L.id},root),fill=b.color!==DEFAULT_COLOR?b.color:({available:'#FFFFFF',assigned:'#3BA55C',reserved:'#7EA0F0',maintenance:'#BDBDBD'})[b.status];svg('rect',{x:L.x-.39,y:-L.z-.81,width:.78,height:1.62,rx:.1,fill,stroke:selection?.id===L.id?'#E8C86A':'#756A54','stroke-width':selection?.id===L.id?.3:.1},g);svg('title',{},g).textContent=`${L.id} · ${b.org||labels[b.status]}`;
+    const b=booth(L.id),g=svg('g',{'data-type':'booth','data-id':L.id},root),fill=b.color!==DEFAULT_COLOR?b.color:({available:'#FFFFFF',assigned:'#3BA55C',reserved:'#7EA0F0',maintenance:'#BDBDBD'})[b.status];svg('rect',{x:L.x-TABLE_SIZE.width/2,y:-L.z-TABLE_SIZE.depth/2,width:TABLE_SIZE.width,height:TABLE_SIZE.depth,rx:.1,fill,stroke:selection?.id===L.id?'#E8C86A':'#756A54','stroke-width':selection?.id===L.id?.3:.1},g);svg('title',{},g).textContent=`${boothLabel(L)} · ${L.id} · ${b.org||labels[b.status]}`;mapText(g,L.x,-L.z,String(L.number),.48,'#241A12').setAttribute('pointer-events','none');
   }
   const band=byId.BAND;if(band&&band.floor===mapFloor){const g=svg('g',{'data-type':'band','data-id':'BAND'},root);svg('circle',{cx:band.x,cy:-band.z,r:.6,fill:bandPlaying?'#7A1F2B':'#9A2B3B',stroke:'#E8C14A','stroke-width':.14},g);svg('text',{x:band.x,y:-band.z+.04,'text-anchor':'middle','font-size':.7,fill:'#FBE9B0'},g).textContent='♪';svg('title',{},g).textContent='Band stage — between Room 105 and 106 · tap to play';}
   const sg=svg('g',{'data-type':'stairs','data-id':mapFloor===1?'2':'1'},root);svg('rect',{x:-7.9,y:-1.6,width:5.7,height:3.2,fill:'#E2D6B4',stroke:'#6F5A33','stroke-width':.15},sg);mapText(sg,-5,0,mapFloor===1?'STAIRS TO 2F':'STAIRS TO 1F',.7);
@@ -486,7 +501,7 @@ function bindUI(){
 
   $('rClear').onclick=()=>{if(selection?.type==='room'&&confirm('Remove this room reservation?'))mutate('PUT',`rooms/${day}/${encodeURIComponent(selection.id)}`,{reservedFor:''},'Reservation removed');};
   for(const wrap of [$('boothEdit'),$('roomEdit')])wrap.addEventListener('input',()=>{dirty=true;});
-  $('fColor').oninput=()=>{if(selection?.type==='booth')boothMeshes[selection.id].cloth.color.set($('fColor').value);};
+  $('fColor').oninput=()=>{if(selection?.type==='booth')boothMeshes[selection.id]?.cloth.color.set($('fColor').value);};
   // Commit day titles on change (blur/Enter), not a cross-day debounce timer.
   $('dayTitle').onchange=()=>{if(isLSC){const title=$('dayTitle').value.trim();mutate('PUT',`days/${day}`,{title},'Day title saved');}};
   $('dayTitle').onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
@@ -506,7 +521,7 @@ function bindUI(){
   v.onpointerdown=e=>{catWatch=null;viewPointers.add(e.pointerId);v.setPointerCapture(e.pointerId);if(viewPointers.size>1){if(drag)drag.distance=Infinity;return;}if(drag)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:performance.now(),distance:0};v.classList.add('dragging');};
   v.onpointermove=e=>{
     if(drag&&viewPointers.size===1&&e.pointerId===drag.id){const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.distance+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;goal.yaw+=dx*.0032;goal.pitch=Math.max(-1.25,Math.min(1.25,goal.pitch+dy*.0032));tween=null;}
-    else if(!drag&&e.pointerType==='mouse'){const h=pick(e.clientX,e.clientY);v.classList.toggle('pointing',!!h&&h.type!=='floor');const tip=$('tip');tip.classList.toggle('show',!!h&&h.type!=='floor');if(h&&h.type!=='floor'){tip.textContent=h.type==='booth'?`${h.id} · ${booth(h.id).org||labels[booth(h.id).status]}`:h.type==='room'?roomById[h.id].name:h.type==='cat'?`${catWorld.cats[h.id].name} — meet this companion`:'Take the stairs';tip.style.left=`${Math.min(e.clientX,innerWidth-230)}px`;tip.style.top=`${e.clientY}px`;}}
+    else if(!drag&&e.pointerType==='mouse'){const h=pick(e.clientX,e.clientY);v.classList.toggle('pointing',!!h&&h.type!=='floor');const tip=$('tip');tip.classList.toggle('show',!!h&&h.type!=='floor');if(h&&h.type!=='floor'){tip.textContent=h.type==='booth'?`${boothLabel(byId[h.id])} · ${booth(h.id).org||labels[booth(h.id).status]}`:h.type==='room'?roomById[h.id].name:h.type==='cat'?`${catWorld.cats[h.id].name} — meet this companion`:'Take the stairs';tip.style.left=`${Math.min(e.clientX,innerWidth-230)}px`;tip.style.top=`${e.clientY}px`;}}
   };
   v.onpointerup=e=>{viewPointers.delete(e.pointerId);if(!drag||e.pointerId!==drag.id)return;const d=drag;drag=null;v.classList.remove('dragging');if(d.distance<7&&performance.now()-d.start<600)tap(e.clientX,e.clientY);};v.onpointercancel=v.onlostpointercapture=e=>{viewPointers.delete(e.pointerId);if(drag?.id===e.pointerId){drag=null;v.classList.remove('dragging');}};v.onpointerleave=()=>$('tip').classList.remove('show');v.addEventListener('wheel',e=>{e.preventDefault();goal.fov=Math.max(35,Math.min(85,goal.fov+(e.deltaY>0?5:-5)));},{passive:false});
   $('mapBtn').onclick=()=>toggleMap();$('mapClose').onclick=()=>toggleMap(false);$('mapF1').onclick=()=>{mapFloor=1;mapView=null;renderMap();defaultMap();};$('mapF2').onclick=()=>{mapFloor=2;mapView=null;renderMap();defaultMap();};$('mapFit').onclick=()=>{mapFollow=false;$('mapFollow').classList.remove('on');fitMap();setMapView();};$('mapFollow').onclick=()=>{mapFollow=!mapFollow;$('mapFollow').classList.toggle('on',mapFollow);if(mapFollow)defaultMap();};$('mapZin').onclick=()=>zoomMap(1/1.4);$('mapZout').onclick=()=>zoomMap(1.4);
@@ -550,7 +565,7 @@ function animate(now){
   cats.forEach((visual,id)=>{visual.g.visible=visual.f===floor;visual.halo.visible=catsOpen&&selectedCat===id&&visual.f===floor;poseCat(visual,catWorld.cats[id],catWorld.time,reducedMotion);});
   const toy=catWorld.toy;yarnToy.visible=!!toy&&toy.floor===floor;if(toy){yarnToy.position.set(toy.x,floors[toy.floor].y+.09,toy.z);yarnToy.rotation.set(toy.roll*.7,toy.roll*.3,toy.roll);}
   updateCatBubble();updateCatPanel();
-  if(selection?.type==='booth')boothMeshes[selection.id].ring.material.opacity=.65+.25*Math.sin(now*.006);
+  if(selection?.type==='booth'&&boothMeshes[selection.id])boothMeshes[selection.id].ring.material.opacity=.65+.25*Math.sin(now*.006);
   if(bandMeshes.group&&bandMeshes.group.visible){
     bandMeshes.notes.forEach((n,i)=>{const t=((now/900)+n.userData.phase)%1;n.position.y=.6+t*1.6;n.rotation.y=now*.002*(i%2?1:-1);n.rotation.x=now*.0015;n.material.opacity=bandPlaying?Math.sin(t*Math.PI)*.9:0;});
     if(bandMeshes.performer){bandMeshes.performer.rotation.z=bandPlaying?Math.sin(now*.006)*.14:0;bandMeshes.performer.position.y=bandPlaying?Math.sin(now*.004)*.05:0;}

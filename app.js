@@ -17,6 +17,7 @@ const byId=Object.fromEntries(ALL_BOOTHS.map(b=>[b.id,b])), roomById=Object.from
 let state=blankState(),day='1',floor=1,isLSC=false,token=null,authEpoch=0,mode='checking',busy=false,polling=false,failures=0;
 let selection=null,dirty=false,paperPick=PAPER_COLORS[0],mapOpen=false,mapFloor=1,mapFollow=true,mapView=null;
 let bandPlaying=false,bandCtx=null,bandTimer=null,bandStep=0;const bandMeshes={group:null,notes:[],ring:null,performer:null,stage:null};
+let musicOn=false,musicFrame=null,musicRetries=0,musicTitle='';const SONG_ID='21hH6WsDbXU';
 let scene,camera,renderer,hallGroups={},floorMeshes={},boothMeshes={},papers={},roomHL,raycaster,pointer,targets=[],cats=[];
 let cam={z:H.start,yaw:0,pitch:0,fov:68},goal={...cam},walk=0,keyWalk=0,tween=null,last=performance.now(),floorBusy=false,toastTimer;
 let demo=false,authLoading=false,refreshTimer,requestId=0,connectionError=null;
@@ -171,7 +172,9 @@ function buildCorridor(f){
     if(!stairs.some(s=>Math.abs(z-s)<1.85)){box(.12,3.2,.4,mats.yellow,group,-2.15,1.6,z);box(.14,.42,.44,mats.maroon,group,-2.14,.21,z);}
     if(i===bays)break;const bz=z-2;
     const ar=mesh(arch,mats.yellow,group,2.22,0,bz);ar.rotation.y=Math.PI/2;
-    if(f!==1||bz!==-82){box(.24,.16,span,mats.trim,group,2.4,.08,bz);box(.06,.04,span,mats.steel,group,2.34,1,bz);box(.03,.025,span,mats.steel,group,2.34,.22,bz);for(let n=0;n<28;n++){matrix.makeTranslation(2.34,.59,bz-half+.08+n*.125);rails.setMatrixAt(count++,matrix);}}
+    // Bays beside the band stage stay open: the hallway widens into the stage pavilion there.
+    const openBay=f===1&&(bz===-30||bz===-34||bz===-38);
+    if((f!==1||bz!==-82)&&!openBay){box(.24,.16,span,mats.trim,group,2.4,.08,bz);box(.06,.04,span,mats.steel,group,2.34,1,bz);box(.03,.025,span,mats.steel,group,2.34,.22,bz);for(let n=0;n<28;n++){matrix.makeTranslation(2.34,.59,bz-half+.08+n*.125);rails.setMatrixAt(count++,matrix);}}
     box(1.32,.05,.36,mats.steel,group,0,3.16,bz);box(1.22,.03,.24,new T.MeshStandardMaterial({color:'#fff',emissive:'#FFF4DE',emissiveIntensity:.8}),group,0,3.12,bz);
   }
   rails.count=count;group.add(rails);
@@ -217,8 +220,8 @@ function buildOutside(){
   const stripe=material('#E9E6DA'),yellow=material('#E0C34A');for(const x of [7.15,14.6])box(.1,.01,290,stripe,scene,x,-.33,-66);
   for(let z=50;z>-210;z-=8)box(.12,.01,3.2,yellow,scene,10.87,-.33,z);
   for(let k=0;k<7;k++)box(.5,.01,3,stripe,scene,7.6+k*1.08,-.32,-82);
-  for(let z=5;z>-140;z-=2.4){if(Math.abs(z+82)<2)continue;const shrub=mesh(new T.SphereGeometry(.5,9,7),mats.green,scene,3.3+Math.random()*.8,.12,z);shrub.scale.y=.85;}
-  for(let z=5;z>-145;z-=11){if(Math.abs(z+82)<3)continue;mesh(new T.CylinderGeometry(.07,.1,1.5,7),mats.trunk,scene,4,.4,z);for(let k=0;k<3;k++)mesh(new T.SphereGeometry(.55-k*.1,10,8),mats.green,scene,4,1.2+k*.5,z);}
+  for(let z=5;z>-140;z-=2.4){if(Math.abs(z+82)<2||(z<-28.6&&z>-39.4))continue;const shrub=mesh(new T.SphereGeometry(.5,9,7),mats.green,scene,3.3+Math.random()*.8,.12,z);shrub.scale.y=.85;}
+  for(let z=5;z>-145;z-=11){if(Math.abs(z+82)<3||(z<-27&&z>-40))continue;mesh(new T.CylinderGeometry(.07,.1,1.5,7),mats.trunk,scene,4,.4,z);for(let k=0;k<3;k++)mesh(new T.SphereGeometry(.55-k*.1,10,8),mats.green,scene,4,1.2+k*.5,z);}
   for(let z=20;z>-180;z-=12){mesh(new T.CylinderGeometry(.12,.18,3,7),mats.trunk,scene,18.2,1.1,z);for(let k=0;k<3;k++)mesh(new T.IcosahedronGeometry(1.4,1),mats.green,scene,18.2+(k-1)*.8,3.2+k*.3,z);}
   box(9,9,55,material('#D9CDAE'),scene,38,4.1,-40);box(9,7,45,material('#CFC5AA'),scene,36,3.1,-105);
 }
@@ -238,23 +241,87 @@ function buildBooths(){
   if(byId.BAND)buildBand(byId.BAND);
 }
 function buildBand(L){
+  // The hallway physically widens into an open stage pavilion between Rooms 105
+  // and 106: raised wooden stage, curtain backdrop, truss lighting, PA speakers,
+  // a three-piece band and bunting over the opening. Local origin = stage center.
   const g=new T.Group();g.position.set(L.x,floors[L.floor].y,L.z);g.userData.floor=L.floor;scene.add(g);
-  const stage=mesh(new T.CylinderGeometry(.95,.95,.22,24),material('#5b3a2e'),g,0,.11,0);stage.receiveShadow=true;
-  if(stage.material&&'emissive' in stage.material){stage.material.emissive=new T.Color('#7A1F2B');stage.material.emissiveIntensity=.05;}
-  // Banner behind the performers.
-  plane(1.7,.7,new T.MeshBasicMaterial({color:'#7A1F2B',side:T.DoubleSide,toneMapped:false}),g,0,1.5,-.72);
-  // Simple performer figure (body, head, raised arm).
-  const performer=new T.Group();g.add(performer);
-  const body=mesh(new T.CylinderGeometry(.17,.22,.82,12),material('#1f3a5f'),performer,0,.95,0);
-  mesh(new T.SphereGeometry(.17,12,10),material('#e8c7a0'),performer,0,1.5,0);
-  const arm=mesh(new T.CylinderGeometry(.06,.06,.6,8),material('#1f3a5f'),performer,.22,1.1,.05);arm.rotation.z=.7;
-  // Speaker stacks on each side of the stage.
-  for(const sx of [-.85,.85])box(.22,1.1,.22,material('#222'),g,sx,.55,0);
-  // Floating note sprites — animated upward while the band plays.
-  const notes=[];for(let i=0;i<6;i++){const n=mesh(new T.OctahedronGeometry(.09),new T.MeshBasicMaterial({color:'#E8C14A',transparent:true,opacity:0}),g,(i%2?-.45:.45),.6,0);n.userData.phase=i/6;notes.push(n);}
-  const ring=mesh(new T.RingGeometry(.82,.94,32),new T.MeshBasicMaterial({color:'#E8C14A',transparent:true,opacity:.8,side:T.DoubleSide,depthWrite:false}),g,0,.025,0);ring.rotation.x=-Math.PI/2;ring.scale.y=1.45;ring.visible=false;
-  for(const part of [stage,body,arm,...notes,ring]){part.userData={type:'band',id:L.id,floor:L.floor};targets.push(part);}
-  bandMeshes.group=g;bandMeshes.notes=notes;bandMeshes.ring=ring;bandMeshes.performer=performer;bandMeshes.stage=stage;
+  const deckMat=material('#8A5A33',.72);deckMat.emissive=new T.Color('#E8C14A');deckMat.emissiveIntensity=.04;
+  const dark=material('#22211F',.8);
+  // --- Pavilion shell: extended floor, ceiling, back and side walls ---
+  const bayFloorTex=mats.tile.clone();bayFloorTex.needsUpdate=true;bayFloorTex.wrapS=bayFloorTex.wrapT=T.RepeatWrapping;bayFloorTex.repeat.set(3.8/1.2,9.4/1.2);
+  const bayFloor=mesh(new T.PlaneGeometry(3.75,9.4),new T.MeshStandardMaterial({map:bayFloorTex,roughness:.3}),g,-.025,0,0);bayFloor.rotation.x=-Math.PI/2;
+  box(3.8,.12,9.4,mats.ceiling,g,-.05,3.27,0);
+  const backWall=box(.28,3.3,9.4,mats.yellow,g,1.85,1.65,0);
+  box(.32,.14,9.4,mats.trim,g,1.85,3.2,0);
+  box(.06,.42,9.3,mats.maroon,g,1.68,.21,0);
+  for(const sz of [-4.84,4.84]){box(3.9,3.3,.28,mats.yellow,g,-.05,1.65,sz);box(3.9,.42,.08,mats.maroon,g,-.05,.21,sz+(sz<0?.08:-.08));}
+  // --- Curtain backdrop with gold valance and the show banner ---
+  const curtainTex=texture(512,256,(c,w,h)=>{for(let x=0;x<w;x+=32){const grd=c.createLinearGradient(x,0,x+32,0);grd.addColorStop(0,'#5E1620');grd.addColorStop(.5,'#7E2130');grd.addColorStop(1,'#4E1119');c.fillStyle=grd;c.fillRect(x,0,32,h);}c.fillStyle='rgba(0,0,0,.18)';c.fillRect(0,h-26,w,26);});
+  curtainTex.wrapS=T.RepeatWrapping;curtainTex.repeat.set(4,1);
+  const curtain=box(.14,2.5,7.6,new T.MeshStandardMaterial({map:curtainTex,roughness:.9}),g,1.62,1.75,0);
+  box(.18,.42,7.8,material('#C9A227',.5,.4),g,1.6,3.02,0);
+  const banner=sign('LSC LIVE · MENDOZA HALL',g,1.5,2.42,0,2.9,.42,-Math.PI/2,'#6E1A28','#E8C86A');
+  // --- Raised wooden stage with skirt, gold lip and access steps ---
+  const stage=box(2.42,.5,6,deckMat,g,.5,.25,0);stage.receiveShadow=true;
+  const fascia=box(.08,.52,6.06,mats.maroon,g,-.75,.25,0);
+  for(const sz of [-3.05,3.05])box(2.5,.52,.08,mats.maroon,g,.5,.25,sz);
+  box(.1,.05,6.06,mats.trim,g,-.71,.52,0);
+  const stepMat=material('#9A683C',.7);
+  box(.6,.34,.75,stepMat,g,-.85,.17,1.9);box(.6,.17,.75,stepMat,g,-1.42,.085,1.9);
+  const carpet=mesh(new T.PlaneGeometry(1.1,2.6),material('#7A1F2B',.95),g,-1.22,.012,1.55);carpet.rotation.x=-Math.PI/2;
+  // --- Truss with three colored stage lights ---
+  box(.07,.07,6.6,mats.steel,g,-.45,2.92,0);
+  const coneDefs=[['#E8C14A',0],['#D96A5A',-2.2],['#7EC8D8',2.2]],cones=[];
+  for(const [color,z] of coneDefs){
+    const head=mesh(new T.CylinderGeometry(.1,.14,.22,10),new T.MeshStandardMaterial({color:'#1C1C1C',emissive:new T.Color(color),emissiveIntensity:.55}),g,-.45,2.8,z);head.rotation.z=-.3;
+    const cone=mesh(new T.ConeGeometry(.38,1.15,12,1,true),new T.MeshBasicMaterial({color,transparent:true,opacity:.08,depthWrite:false}),g,-.33,2.22,z);cone.rotation.z=-.3;cones.push(cone);
+  }
+  const keyLight=new T.PointLight('#FFD9A0',.6,13,2);keyLight.position.set(0,2.8,0);g.add(keyLight);
+  const upLight=new T.PointLight('#C05A6A',.3,9,2);upLight.position.set(1.3,1,0);g.add(upLight);
+  // --- PA speaker stacks flanking the stage ---
+  const speakers=[];
+  for(const sz of [-3.5,3.5]){const sub=box(.55,.5,.55,dark,g,-1.35,.25,sz),cab=box(.5,.85,.5,material('#2C2B29',.75),g,-1.35,.93,sz);speakers.push(sub,cab);box(.4,.06,.4,mats.trim,g,-1.35,1.38,sz);}
+  // --- The band: singer at the mic, guitarist, drummer behind the kit ---
+  const figure=(shirt,skin,hair)=>{
+    const f=new T.Group();
+    box(.34,.42,.18,material('#23272E'),f,0,.21,0);
+    const body=mesh(new T.CylinderGeometry(.17,.21,.62,10),material(shirt),f,0,.72,0);
+    const head=mesh(new T.SphereGeometry(.15,12,10),material(skin),f,0,1.22,0);
+    mesh(new T.SphereGeometry(.158,12,8,0,Math.PI*2,0,1.15),material(hair),f,0,1.24,0);
+    return {f,body,head};
+  };
+  const singerRoot=new T.Group();singerRoot.position.set(.1,.5,0);g.add(singerRoot);
+  const singer=new T.Group();singer.rotation.y=-Math.PI/2;singerRoot.add(singer);
+  const sing=figure('#1F3A5F','#E8C7A0','#2A1E14');singer.add(sing.f);
+  const arm=mesh(new T.CylinderGeometry(.05,.05,.5,8),material('#1F3A5F'),sing.f,.21,1.05,.08);arm.rotation.z=.9;
+  mesh(new T.CylinderGeometry(.05,.05,.5,8),material('#1F3A5F'),sing.f,-.21,1.02,-.02).rotation.z=-.5;
+  const stand=mesh(new T.CylinderGeometry(.018,.018,1.08,8),mats.steel,g,-.42,1.04,0);
+  const mic=mesh(new T.SphereGeometry(.05,8,6),dark,g,-.42,1.6,0);
+  mesh(new T.CylinderGeometry(.02,.02,.16,8),dark,g,-.38,1.56,.03).rotation.x=.8;
+  const guitarRoot=new T.Group();guitarRoot.position.set(.05,.5,-1.8);g.add(guitarRoot);
+  const guitar=new T.Group();guitar.rotation.y=-Math.PI/2;guitarRoot.add(guitar);
+  const guit=figure('#3E5E3A','#D9A876','#3A2A1A');guitar.add(guit.f);
+  const guitarBody=box(.08,.34,.28,material('#8B2E2E',.4),guit.f,0,.78,.24);
+  const guitarNeck=box(.05,.5,.06,material('#4D3A2A'),guit.f,0,1.16,.24);guitarNeck.rotation.x=.45;
+  const drumRoot=new T.Group();drumRoot.position.set(1.1,.5,1.9);g.add(drumRoot);
+  const drummer=new T.Group();drummer.rotation.y=-Math.PI/2;drummer.position.set(.45,0,0);drumRoot.add(drummer);
+  const dr=figure('#7A2230','#C98E5E','#181210');drummer.add(dr.f);
+  const kick=mesh(new T.CylinderGeometry(.32,.32,.26,16),material('#B02E3E',.45),drumRoot,-.4,.34,0);kick.rotation.z=Math.PI/2;
+  mesh(new T.CylinderGeometry(.335,.335,.27,16),material('#E8E4D8',.5),drumRoot,-.4,.34,0).rotation.z=Math.PI/2;
+  for(const [ty,tz] of [[.98,-.2],[.98,.2]])mesh(new T.CylinderGeometry(.15,.15,.18,12),material('#E8E4D8',.5),drumRoot,-.32,ty,tz).rotation.x=.5;
+  mesh(new T.CylinderGeometry(.14,.14,.12,12),material('#E8E4D8',.5),drumRoot,-.1,.52,-.42);
+  for(const cz of [-.85,.75]){mesh(new T.CylinderGeometry(.02,.02,.55,6),mats.steel,drumRoot,-.35,.6,cz).rotation.x=.25;const cym=mesh(new T.CylinderGeometry(.17,.17,.016,14),material('#C9A227',.35,.6),drumRoot,-.28,.86,cz);cym.rotation.x=.25;cym.rotation.z=.12;}
+  box(.32,.44,.26,dark,g,.35,.72,-2.7);
+  // --- Bunting across the pavilion opening ---
+  const flagShape=new T.Shape();flagShape.moveTo(-.11,0);flagShape.lineTo(.11,0);flagShape.lineTo(0,-.26);
+  const flagGeo=new T.ShapeGeometry(flagShape);
+  const flagMats=['#E8C14A','#7A1F2B','#F3E7C8'].map(c=>new T.MeshBasicMaterial({color:c,side:T.DoubleSide}));
+  for(let i=0;i<12;i++){const t=i/11;mesh(flagGeo,flagMats[i%3],g,-1.86,2.74-Math.sin(t*Math.PI)*.26,-4.1+t*8.2).rotation.y=Math.PI/2;}
+  // --- Floating note sprites — animated upward while the band plays ---
+  const notes=[];for(let i=0;i<6;i++){const n=mesh(new T.OctahedronGeometry(.09),new T.MeshBasicMaterial({color:'#E8C14A',transparent:true,opacity:0}),g,.3+(i%2)*.7,.9,(i-2.5)*1.1);n.userData.phase=i/6;notes.push(n);}
+  const ring=mesh(new T.RingGeometry(.82,.94,32),new T.MeshBasicMaterial({color:'#E8C14A',transparent:true,opacity:.8,side:T.DoubleSide,depthWrite:false}),g,-1.5,.03,0);ring.rotation.x=-Math.PI/2;ring.scale.y=1.45;ring.visible=false;
+  for(const part of [stage,fascia,curtain,banner,backWall,...speakers,sing.body,sing.head,guitarBody,guitarNeck,kick,...notes,ring]){part.userData={type:'band',id:L.id,floor:L.floor};targets.push(part);}
+  bandMeshes.group=g;bandMeshes.notes=notes;bandMeshes.ring=ring;bandMeshes.performer=singer;bandMeshes.stage=stage;bandMeshes.drummer=drummer;bandMeshes.cones=cones;
 }
 function buildCats(){
   cats=buildCatVisuals(T,{scene,material,mesh,targets}).map((visual,id)=>({...visual,model:catWorld.cats[id],f:catWorld.cats[id].floor}));
@@ -336,7 +403,7 @@ function renderPanel(){
   highlight();if(!selection)return;
   const {type,id}=selection,view=$('pView');view.replaceChildren();$('boothEdit').hidden=true;$('roomEdit').hidden=true;$('bandPanel').hidden=true;$('pLock').style.display=isLSC?'none':'flex';
   if(type==='band'){
-    $('pKicker').textContent='Live performance';$('pTitle').textContent='Band stage';$('pSub').textContent='Between Room 105 and 106 · 1F';$('pBadge').textContent='Stage';$('pBadge').className='badge assigned';$('bandPanel').hidden=false;$('pLock').style.display='none';
+    $('pKicker').textContent='Live performance';$('pTitle').textContent='Band stage';$('pSub').textContent='Stage pavilion beside Rooms 105 & 106 · 1F';$('pBadge').textContent='Stage';$('pBadge').className='badge assigned';$('bandPanel').hidden=false;$('pLock').style.display='none';
   }else if(type==='booth'){
     const b=booth(id),L=byId[id];$('pKicker').textContent=`Booth · Day ${day}`;$('pTitle').textContent=boothLabel(L);$('pSub').textContent=L.retired?'Previous layout record · not a physical table. Reassign to a numbered table, then clear this record.':`${id} · ${roomById[L.room].name} · ${L.floor}F · ${L.side==='room'?'Room':'Grill'} side`;$('pBadge').textContent=labels[b.status];$('pBadge').className=`badge ${b.status}`;
     if(isLSC){$('boothEdit').hidden=false;for(const [field,key] of [['fOrg','org'],['fRep','rep'],['fDesc','description'],['fNotes','notes'],['fColor','color'],['fStatus','status']])$(field).value=b[key]||'';swatches('swatches',colors,b.color,c=>{$('fColor').value=c;boothMeshes[id]?.cloth.color.set(c);});}
@@ -356,7 +423,35 @@ function bandPlayNote(freq,t,dur,gv){const o=bandCtx.createOscillator(),g=bandCt
 const BAND_MELODY=[523.25,659.25,587.33,783.99,659.25,587.33,523.25,440.0];
 function bandTick(){if(!bandPlaying)return;const t=bandCtx.currentTime;bandPlayNote(BAND_MELODY[bandStep%BAND_MELODY.length],t,.5,.05);bandStep++;bandTimer=setTimeout(bandTick,430);}
 function bandStart(){const ctx=bandEnsureCtx();if(!ctx){toast('Audio isn’t available on this device.');return;}if(bandPlaying)return;bandPlaying=true;bandStep=0;bandTick();document.body.dataset.band='on';$('bandPlay').hidden=true;$('bandStop').hidden=false;$('bandNow').textContent='Now playing — tap Stop to end the set.';if(mapOpen)renderMap();if(selection?.type!=='band')select('band','BAND');}
-function bandStop(){bandPlaying=false;if(bandTimer)clearTimeout(bandTimer);bandTimer=null;document.body.dataset.band='off';$('bandPlay').hidden=false;$('bandStop').hidden=true;$('bandNow').textContent='The band is ready to play at the entrance between Room 105 and 106.';if(mapOpen)renderMap();}
+function bandStop(){bandPlaying=false;if(bandTimer)clearTimeout(bandTimer);bandTimer=null;document.body.dataset.band='off';$('bandPlay').hidden=false;$('bandStop').hidden=true;$('bandNow').textContent='The band is ready to play on the pavilion stage beside Rooms 105 and 106.';if(mapOpen)renderMap();}
+
+/* ---------- Theme song: started by the visitor, never autoplayed ---------- */
+function songEmbedSrc(){return `https://www.youtube-nocookie.com/embed/${SONG_ID}?enablejsapi=1&playsinline=1&rel=0&autoplay=1&origin=${encodeURIComponent(new URL(location.href).origin)}`;}
+function songPost(func,args=[]){try{musicFrame?.contentWindow?.postMessage(JSON.stringify({event:'command',func,args}),'*');}catch{}}
+function musicEnsureFrame(){
+  if(musicFrame)return;const frame=document.createElement('iframe');
+  frame.src=songEmbedSrc();frame.allow='autoplay; encrypted-media';frame.title='Mendoza Hall theme song player';frame.tabIndex=-1;frame.setAttribute('aria-hidden','true');
+  $('songFrameWrap').append(frame);musicFrame=frame;
+  // The embedded player needs a moment before postMessage commands land; retry gently.
+  musicRetries=0;const wake=()=>{if(!musicOn||musicRetries++>14)return;songPost('setVolume',[65]);songPost('playVideo');setTimeout(wake,700);};
+  setTimeout(wake,900);
+  songTitle();
+}
+async function songTitle(){
+  try{
+    const response=await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://youtu.be/${SONG_ID}`)}&format=json`,{signal:AbortSignal.timeout(7000)});
+    if(!response.ok)return;const info=await response.json();if(!info.title)return;musicTitle=info.title;
+    if(musicOn)toast(`Now playing — ${musicTitle}`);
+  }catch{/* Offline or blocked: the generic label stays. */}
+}
+function musicSet(on,announce=true){
+  musicOn=on;const button=$('musicBtn');
+  button.classList.toggle('on',on);button.setAttribute('aria-pressed',String(on));
+  const label=on?'Theme song playing — tap to pause':'Play the theme song';
+  button.title=label;button.setAttribute('aria-label',label);document.body.dataset.music=on?'on':'off';
+  if(on){musicEnsureFrame();songPost('playVideo');if(announce)toast(musicTitle?`Now playing — ${musicTitle}`:'Starting the theme song…');}
+  else{songPost('pauseVideo');if(announce)toast('Theme song paused.');}
+}
 
 /* ---------- Hallway companions: real behavior, not a toast-only interaction ---------- */
 function catPlayer(){return {floor,z:cam.z,yaw:cam.yaw};}
@@ -439,7 +534,7 @@ function changeFloor(f,after){
   if(floorBusy)return;if(f===floor){after?.();return;}if(!discard())return;dirty=false;floorBusy=true;stopCompanion(catWorld);iconLabel($('fade'),f===2?'stairsUp':'stairsDown',f===2?'Taking the stairs to Room 214–215…':'Back to the first floor…');$('fade').classList.add('on');
   setTimeout(()=>{floor=f;tween=null;walk=keyWalk=0;cam.z=goal.z=f===2?1.2:-1.4;cam.yaw=goal.yaw=0;cam.pitch=goal.pitch=0;if(selection&&((selection.type==='booth'||selection.type==='band')?byId[selection.id]:roomById[selection.id]).floor!==f){selection=null;$('panel').classList.remove('open');}applyFloor();if(mapOpen){mapFloor=f;mapView=null;renderMap();}setTimeout(()=>{$('fade').classList.remove('on');floorBusy=false;after?.();},160);},400);
 }
-function goTo(type,id){const isBooth=type==='booth'||type==='band';const L=isBooth?byId[id]:roomById[id];changeFloor(L.floor,()=>{moveTo(L.z+3,Math.atan2(isBooth?-L.x:2.2,3),isBooth?-.12:0);});}
+function goTo(type,id){const isBooth=type==='booth'||type==='band';const L=isBooth?byId[id]:roomById[id];const pitch=type==='band'?-.04:isBooth?-.12:0;changeFloor(L.floor,()=>{moveTo(L.z+3,Math.atan2(isBooth?-L.x:2.2,3),pitch);});}
 function step(dir){moveTo(goal.z+dir*(Math.cos(cam.yaw)>=0?-1:1)*4);}
 function reset(){changeFloor(1,()=>moveTo(H.start,0,0));goal.fov=68;}
 function updateNear(){
@@ -471,7 +566,15 @@ function renderMap(){
   for(const L of LAYOUT.filter(L=>L.floor===mapFloor&&L.kind!=='band')){
     const b=booth(L.id),g=svg('g',{'data-type':'booth','data-id':L.id},root),fill=b.color!==DEFAULT_COLOR?b.color:({available:'#FFFFFF',assigned:'#3BA55C',reserved:'#7EA0F0',maintenance:'#BDBDBD'})[b.status];svg('rect',{x:L.x-TABLE_SIZE.width/2,y:-L.z-TABLE_SIZE.depth/2,width:TABLE_SIZE.width,height:TABLE_SIZE.depth,rx:.1,fill,stroke:selection?.id===L.id?'#E8C86A':'#756A54','stroke-width':selection?.id===L.id?.3:.1},g);svg('title',{},g).textContent=`${boothLabel(L)} · ${L.id} · ${b.org||labels[b.status]}`;mapText(g,L.x,-L.z,String(L.number),.48,'#241A12').setAttribute('pointer-events','none');
   }
-  const band=byId.BAND;if(band&&band.floor===mapFloor){const g=svg('g',{'data-type':'band','data-id':'BAND'},root);svg('circle',{cx:band.x,cy:-band.z,r:.6,fill:bandPlaying?'#7A1F2B':'#9A2B3B',stroke:'#E8C14A','stroke-width':.14},g);svg('text',{x:band.x,y:-band.z+.04,'text-anchor':'middle','font-size':.7,fill:'#FBE9B0'},g).textContent='♪';svg('title',{},g).textContent='Band stage — between Room 105 and 106 · tap to play';}
+  const band=byId.BAND;if(band&&band.floor===mapFloor){
+    // The stage pavilion widens the hallway between Rooms 105 and 106.
+    const g=svg('g',{'data-type':'band','data-id':'BAND'},root);
+    svg('rect',{x:2.62,y:29.35,width:3.9,height:9.5,rx:.5,fill:'#E4D5B2',stroke:'#7A5B2A','stroke-width':.15},g);
+    svg('rect',{x:3.75,y:31,width:2.7,height:6,fill:'#8A5A33',stroke:'#5E3A1E','stroke-width':.12},g);
+    svg('circle',{cx:band.x,cy:-band.z,r:.6,fill:bandPlaying?'#7A1F2B':'#9A2B3B',stroke:'#E8C14A','stroke-width':.14},g);
+    svg('text',{x:band.x,y:-band.z+.04,'text-anchor':'middle','font-size':.7,fill:'#FBE9B0'},g).textContent='♪';
+    svg('title',{},g).textContent='Band stage pavilion — beside Rooms 105 and 106 · tap to see the set';
+  }
   const sg=svg('g',{'data-type':'stairs','data-id':mapFloor===1?'2':'1'},root);svg('rect',{x:-7.9,y:-1.6,width:5.7,height:3.2,fill:'#E2D6B4',stroke:'#6F5A33','stroke-width':.15},sg);mapText(sg,-5,0,mapFloor===1?'STAIRS TO 2F':'STAIRS TO 1F',.7);
   if(mapFloor===1){mapText(root,0,82,'ENTRANCE',.6,'#7A1F2B');for(const z of [-82,-132]){svg('rect',{x:-7.9,y:-z-1.6,width:5.7,height:3.2,fill:'#CFC8B8'},root);mapText(root,-5,-z,'STAIRS',.7);}}
   svg('g',{id:'mapPeople','pointer-events':'none'},root);buildMapCats(root);$('mapF1').classList.toggle('on',mapFloor===1);$('mapF2').classList.toggle('on',mapFloor===2);$('mapDay').textContent=`Day ${day}`;
@@ -521,7 +624,7 @@ function bindUI(){
   v.onpointerdown=e=>{catWatch=null;viewPointers.add(e.pointerId);v.setPointerCapture(e.pointerId);if(viewPointers.size>1){if(drag)drag.distance=Infinity;return;}if(drag)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:performance.now(),distance:0};v.classList.add('dragging');};
   v.onpointermove=e=>{
     if(drag&&viewPointers.size===1&&e.pointerId===drag.id){const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.distance+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;goal.yaw+=dx*.0032;goal.pitch=Math.max(-1.25,Math.min(1.25,goal.pitch+dy*.0032));tween=null;}
-    else if(!drag&&e.pointerType==='mouse'){const h=pick(e.clientX,e.clientY);v.classList.toggle('pointing',!!h&&h.type!=='floor');const tip=$('tip');tip.classList.toggle('show',!!h&&h.type!=='floor');if(h&&h.type!=='floor'){tip.textContent=h.type==='booth'?`${boothLabel(byId[h.id])} · ${booth(h.id).org||labels[booth(h.id).status]}`:h.type==='room'?roomById[h.id].name:h.type==='cat'?`${catWorld.cats[h.id].name} — meet this companion`:'Take the stairs';tip.style.left=`${Math.min(e.clientX,innerWidth-230)}px`;tip.style.top=`${e.clientY}px`;}}
+    else if(!drag&&e.pointerType==='mouse'){const h=pick(e.clientX,e.clientY);v.classList.toggle('pointing',!!h&&h.type!=='floor');const tip=$('tip');tip.classList.toggle('show',!!h&&h.type!=='floor');if(h&&h.type!=='floor'){tip.textContent=h.type==='booth'?`${boothLabel(byId[h.id])} · ${booth(h.id).org||labels[booth(h.id).status]}`:h.type==='room'?roomById[h.id].name:h.type==='cat'?`${catWorld.cats[h.id].name} — meet this companion`:h.type==='band'?'Band stage — tap to see the set':'Take the stairs';tip.style.left=`${Math.min(e.clientX,innerWidth-230)}px`;tip.style.top=`${e.clientY}px`;}}
   };
   v.onpointerup=e=>{viewPointers.delete(e.pointerId);if(!drag||e.pointerId!==drag.id)return;const d=drag;drag=null;v.classList.remove('dragging');if(d.distance<7&&performance.now()-d.start<600)tap(e.clientX,e.clientY);};v.onpointercancel=v.onlostpointercapture=e=>{viewPointers.delete(e.pointerId);if(drag?.id===e.pointerId){drag=null;v.classList.remove('dragging');}};v.onpointerleave=()=>$('tip').classList.remove('show');v.addEventListener('wheel',e=>{e.preventDefault();goal.fov=Math.max(35,Math.min(85,goal.fov+(e.deltaY>0?5:-5)));},{passive:false});
   $('mapBtn').onclick=()=>toggleMap();$('mapClose').onclick=()=>toggleMap(false);$('mapF1').onclick=()=>{mapFloor=1;mapView=null;renderMap();defaultMap();};$('mapF2').onclick=()=>{mapFloor=2;mapView=null;renderMap();defaultMap();};$('mapFit').onclick=()=>{mapFollow=false;$('mapFollow').classList.remove('on');fitMap();setMapView();};$('mapFollow').onclick=()=>{mapFollow=!mapFollow;$('mapFollow').classList.toggle('on',mapFollow);if(mapFollow)defaultMap();};$('mapZin').onclick=()=>zoomMap(1/1.4);$('mapZout').onclick=()=>zoomMap(1.4);
@@ -534,7 +637,11 @@ function bindUI(){
   function showIntro(){clearTimeout(introTimer);$('paper').inert=true;$('seal').setAttribute('aria-expanded','false');$('intro').classList.remove('opening','reading');$('intro').classList.add('show');}
   function openLetter(){if($('intro').classList.contains('opening'))return;$('intro').classList.add('opening');$('seal').setAttribute('aria-expanded','true');introTimer=setTimeout(()=>{$('intro').classList.add('reading');$('paper').inert=false;$('paper').focus({preventScroll:true});$('paper').scrollTop=0;},reducedMotion?0:1250);}
   function closeIntro(){clearTimeout(introTimer);if($('introHide').checked)try{localStorage.setItem('mendoza_welcome_hidden','1');}catch{}$('intro').classList.remove('show');}
-  $('envelope').onclick=openLetter;$('introGo').onclick=closeIntro;$('brandTitle').onclick=showIntro;$('intro').onclick=e=>{if(e.target===$('intro')&&$('intro').classList.contains('reading'))closeIntro();};
+  $('envelope').onclick=openLetter;$('brandTitle').onclick=showIntro;$('intro').onclick=e=>{if(e.target===$('intro')&&$('intro').classList.contains('reading'))closeIntro();};
+  // "Let's go" is the trigger for the theme song; the letter checkbox opts out.
+  $('musicBtn').onclick=()=>musicSet(!musicOn);
+  $('introGo').onclick=()=>{closeIntro();let wantSong=true;try{wantSong=$('introSong').checked;localStorage.setItem('mendoza_theme_song',wantSong?'on':'off');}catch{}if(wantSong)musicSet(true);};
+  try{$('introSong').checked=localStorage.getItem('mendoza_theme_song')!=='off';}catch{}
   addEventListener('keydown',e=>{
     if(e.key==='Escape'){if(catsOpen){closeCats();return;}if($('dbDetails').classList.contains('open')){$('dbDetails').classList.remove('open');return;}if($('intro').classList.contains('show')){if($('intro').classList.contains('reading'))closeIntro();else openLetter();}else if($('lscWrap').classList.contains('open'))$('lscWrap').classList.remove('open');else if(selection)closePanel();else toggleMap(false);return;}
     if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||$('intro').classList.contains('show')||$('lscWrap').classList.contains('open'))return;
@@ -567,8 +674,10 @@ function animate(now){
   updateCatBubble();updateCatPanel();
   if(selection?.type==='booth'&&boothMeshes[selection.id])boothMeshes[selection.id].ring.material.opacity=.65+.25*Math.sin(now*.006);
   if(bandMeshes.group&&bandMeshes.group.visible){
-    bandMeshes.notes.forEach((n,i)=>{const t=((now/900)+n.userData.phase)%1;n.position.y=.6+t*1.6;n.rotation.y=now*.002*(i%2?1:-1);n.rotation.x=now*.0015;n.material.opacity=bandPlaying?Math.sin(t*Math.PI)*.9:0;});
-    if(bandMeshes.performer){bandMeshes.performer.rotation.z=bandPlaying?Math.sin(now*.006)*.14:0;bandMeshes.performer.position.y=bandPlaying?Math.sin(now*.004)*.05:0;}
+    bandMeshes.notes.forEach((n,i)=>{const t=((now/900)+n.userData.phase)%1;n.position.y=.7+t*1.7;n.rotation.y=now*.002*(i%2?1:-1);n.rotation.x=now*.0015;n.material.opacity=bandPlaying?Math.sin(t*Math.PI)*.9:0;});
+    if(bandMeshes.performer){bandMeshes.performer.rotation.z=bandPlaying?Math.sin(now*.006)*.14:Math.sin(now*.002)*.03;bandMeshes.performer.position.y=bandPlaying?Math.sin(now*.004)*.05:0;}
+    if(bandMeshes.drummer)bandMeshes.drummer.position.y=bandPlaying?Math.abs(Math.sin(now*.009))*.045:0;
+    if(bandMeshes.cones)bandMeshes.cones.forEach((c,i)=>{c.material.opacity=bandPlaying?.12+.06*Math.sin(now*.008+i*2):.07;});
     if(bandMeshes.stage&&bandMeshes.stage.material&&'emissiveIntensity' in bandMeshes.stage.material)bandMeshes.stage.material.emissiveIntensity=bandPlaying?.2+.12*Math.sin(now*.008):.05;
   }
   updateNear();if(mapOpen&&Math.floor(now/80)!==Math.floor((now-dt*1000)/80))updateMapPeople();renderer.render(scene,camera);

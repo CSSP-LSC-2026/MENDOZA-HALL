@@ -112,6 +112,7 @@ test('original SVG artwork and companions: call, pet, follow, yarn, rest, map an
 
 for(const reducedMotion of ['reduce','no-preference'])test(`envelope opens one continuous letter, ${reducedMotion}`,async({page})=>{
   await page.emulateMedia({reducedMotion});
+  await page.addInitScript(()=>localStorage.setItem('mendoza_theme_song','off'));
   await page.goto('/');await expect(page.locator('#loader')).toHaveClass(/hide/);await expect(page.locator('#intro')).toHaveClass(/show/,{timeout:15000});
   await expect(page.locator('#envelope #paper')).toHaveCount(1);await expect(page.locator('#paper')).not.toBeVisible();
   await expect(page.locator('#seal')).toHaveAttribute('aria-expanded','false');
@@ -128,6 +129,7 @@ test('mobile readability, gesture zoom protection, opt-in sounds and restrained 
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'no-preference'}),page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
+    localStorage.setItem('mendoza_theme_song','off');
     window.audioEvents={created:0,tones:0};const Native=window.AudioContext||window.webkitAudioContext;
     if(Native)window.AudioContext=class extends Native{constructor(...args){super(...args);window.audioEvents.created++;}createOscillator(){const osc=super.createOscillator(),start=osc.start.bind(osc);osc.start=(...args)=>{window.audioEvents.tones++;return start(...args);};return osc;}};
   });
@@ -189,5 +191,22 @@ test('19 straight grill tables, numbered preliminary tables and preserved previo
   await page.locator('#bpSave').click();await expect(page.locator('#toast')).toHaveText('Saved booth 102-G1');
   page.once('dialog',dialog=>dialog.accept());await page.locator('#bpClear').click();await expect(page.locator('#toast')).toHaveText('Booth cleared');
   await expect(page.locator('#roomSelect option[value="booth:102-G1"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('theme song starts from the letter button, pauses from the toolbar; stage pavilion opens its panel',async({page})=>{
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('/');await expect(page.locator('#intro')).toHaveClass(/show/,{timeout:15000});
+  await expect(page.locator('#introSong')).toBeChecked();
+  await page.locator('#introSong').uncheck();await page.locator('#seal').click();await expect(page.locator('#intro')).toHaveClass(/reading/);
+  await page.locator('#introGo').click();await expect(page.locator('body')).toHaveAttribute('data-music','off');await expect(page.locator('#songFrameWrap iframe')).toHaveCount(0);
+  await page.locator('#musicBtn').click();await expect(page.locator('body')).toHaveAttribute('data-music','on');await expect(page.locator('#songFrameWrap iframe')).toHaveCount(1);await expect(page.locator('#musicBtn')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#musicBtn').click();await expect(page.locator('body')).toHaveAttribute('data-music','off');
+  await page.locator('#musicBtn').click();await expect(page.locator('body')).toHaveAttribute('data-music','on');
+  // The band stage is reachable from the map and controls its own playback.
+  await page.locator('#mapBtn').click();await page.locator('#mapFit').click();await page.locator('[data-type=band]').click();
+  await expect(page.locator('#pTitle')).toHaveText('Band stage');await expect(page.locator('#pSub')).toContainText('pavilion');
+  await page.locator('#bandPlay').click();await expect(page.locator('body')).toHaveAttribute('data-band','on');await expect(page.locator('#bandStop')).toBeVisible();
+  await page.locator('#bandStop').click();await expect(page.locator('#bandPlay')).toBeVisible();
   expect(errors).toEqual([]);
 });
